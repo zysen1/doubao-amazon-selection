@@ -1,0 +1,27 @@
+node_modules/
+dist/
+release/
+enterprise/
+.scratch/
+coverage/
+test-results/
+playwright-report/
+__pycache__/
+*.pyc
+*.zip
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+.npmrc
+
+# Keep prior research snapshots, reports and local merchant exports private.
+/assets/cases.json
+/assets/cases.png
+/五金选品试用项目.json
+/选品对比-演示.csv
+/参考与口径.md
+/实机试用.md
+/选品首页.png
+/市场概况.png

@@ -1,0 +1,123 @@
+import { App } from '@modelcontextprotocol/ext-apps'
+import { CallToolResultSchema, ResultSchema } from '@modelcontextprotocol/sdk/types.js'
+import { name, version } from './package.json'
+export const embedded = window.parent !== window,
+  enterprise = document.documentElement.dataset.enterprise === 'yes'
+let connection
+async function connect() {
+  if (!embedded) return null
+  const app = new App(
+    { name: enterprise ? name + '-pro' : name, version },
+    { availableDisplayModes: ['fullscreen'] },
+    { autoResize: false },
+  )
+  const theme = (ctx) => (document.documentElement.dataset.theme = ctx?.theme || 'light')
+  app.addEventListener('hostcontextchanged', () => theme(app.getHostContext()))
+  await app.connect(undefined, { timeout: 12000 })
+  theme(app.getHostContext())
+  const caps = app.getHostCapabilities() || {}
+  // Only the enterprise plugin has a Sorftime server. Routing and credentials
+  // stay in the host, and no request runs before a merchant starts a query.
+  const sdk = {}
+  if (enterprise && caps.experimental?.['doubao/workbench']?.serverRouting === true) {
+    sdk.workbench = {
+      callServerTool(params) {
+        return app.request({ method: 'doubao/callServerTool', params }, CallToolResultSchema, {
+          timeout: 30000,
+        })
+      },
+    }
+  }
+  return { app, sdk, caps }
+}
+export function host() {
+  return (connection ??= connect().catch(() => {
+    throw Error('豆包未连接。请先复制任务或内容，稍后重新打开工作台。')
+  }))
+}
+export async function copy(s) {
+  try {
+    await navigator.clipboard.writeText(s)
+    return
+  } catch {}
+  const root = document.querySelector('dialog[open]') || document.body
+  const t = document.createElement('textarea')
+  t.value = s
+  t.style.cssText = 'position:fixed;top:0;opacity:.01'
+  root.append(t)
+  t.select()
+  try {
+    if (!document.execCommand('copy')) throw Error('请展开任务全文，手动复制。')
+  } finally {
+    t.remove()
+  }
+}
+export async function send(s, draft = false) {
+  const h = await host()
+  if (!h) return copy(s)
+  if (!h.caps.message) throw Error('会话暂不可用，请复制任务到豆包。')
+  const message = { role: 'user', content: [{ type: 'text', text: s }] }
+  // A photo task must be a draft, even if a generic host ignores ui/message metadata.
+  if (draft) {
+    try {
+      const res = await h.app.request(
+        {
+          method: 'doubao/createConversationWithMessage',
+          params: { version: 1, send: false, message, context: {} },
+        },
+        ResultSchema,
+        { timeout: 12000 },
+      )
+      if (res.status === 'drafted') return 'drafted'
+    } catch {}
+    throw Error('请查看豆包新会话。若没出现草稿，请复制任务并附图发送。')
+  }
+  let result
+  try {
+    result = await h.app.sendMessage(message)
+  } catch {
+    throw Error('请先检查豆包会话是否收到任务，避免重复提交。')
+  }
+  const status = result?._meta?.['doubao/message']?.status
+  if (status === 'cancelled' || result?.isError) throw Error('本次任务未发送，可复制任务到会话。')
+  return status
+}
+export async function openLink(url) {
+  if (!/^https:\/\//.test(url)) throw Error('仅支持 HTTPS 地址。')
+  if (!embedded) {
+    window.open(url, '_blank', 'noreferrer,noopener')
+    return
+  }
+  const { app, caps } = await host()
+  if (!caps.openLinks || (await app.openLink({ url })).isError) {
+    await copy(url)
+    throw Error('已复制网址，请在浏览器打开。')
+  }
+}
+export async function save(name, text, mime = 'text/plain') {
+  const b = new Blob([text], { type: mime })
+  if (b.size > 20971520) throw Error('文件过大，请分开导出。')
+  name = name.replace(/[\\/:*?"<>|\x00-\x1F]/g, '_')
+  if (!embedded) {
+    const a = document.createElement('a')
+    a.download = name
+    a.href = URL.createObjectURL(b)
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 15000)
+    return
+  }
+  const { app, caps } = await host()
+  if (!caps.downloadFile) throw Error('当前豆包无法下载文件，先复制数据再关闭。')
+  const blob = await new Promise((r, j) => {
+    let f = new FileReader()
+    f.onload = () => r(f.result.split(',')[1])
+    f.onerror = j
+    f.readAsDataURL(b)
+  })
+  const result = await app.downloadFile({
+    contents: [
+      { type: 'resource', resource: { uri: 'file:///' + encodeURIComponent(name), mimeType: mime, blob } },
+    ],
+  })
+  if (result?.isError) throw Error('未能下载文件，请再试一次。')
+}

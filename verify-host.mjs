@@ -1,0 +1,323 @@
+// Offline integration test of dist/ inside sandboxed MCP Apps frames.
+// Neither messages nor file requests leave the in-memory host.
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, extname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from '@playwright/test'
+import { build } from 'esbuild'
+
+const dir = dirname(fileURLToPath(import.meta.url))
+const dist = join(dir, 'dist')
+const withNetwork = process.argv.includes('--live')
+const domains = ['https://www.keychron.com', 'https://api.frankfurter.dev']
+const hostOrigin = 'https://merchant-host.test'
+const appOrigin = 'https://selection.test'
+const entry = readFileSync(join(dist, 'index.html'), 'utf8')
+const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const assets = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.webp': 'image/webp',
+}
+const source = `
+import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge'
+import { EmptyResultSchema } from '@modelcontextprotocol/sdk/types.js'
+const view = document.querySelector('iframe')
+const variant = location.search
+const caps = {openLinks: {}}
+if (variant !== '?limited') Object.assign(caps, {message:{text:{}},downloadFile:{}})
+if (variant === '?enterprise') caps.experimental = {'doubao/workbench':{serverRouting:true}}
+const bridge = new AppBridge(null, {name:'Selection-Offline-Host', version:'1.0.0'}, caps,
+  {hostContext:{theme:'light',platform:'web',displayMode:'fullscreen'}})
+const events = window.log = {messages:[], downloads:[], links:[], tools:[]}
+window.ping = () => bridge.request({method:'ping'}, EmptyResultSchema, {timeout:4000})
+window.changeTheme = theme => bridge.setHostContext({theme})
+bridge.oninitialized = () => {window.ready = true}
+bridge.onmessage = async message => {
+  events.messages.push(message)
+  return {_meta:{'doubao/message':{status:window.statusOverride || 'submitted'}}}
+}
+bridge.onopenlink = async args => {events.links.push(args.url); return {}}
+bridge.ondownloadfile = async args => {events.downloads.push(args.contents[0].resource); return {}}
+bridge.fallbackRequestHandler = async req => {
+  if(req.method==='doubao/createConversationWithMessage'){
+    events.messages.push(req.params)
+    return {status:req.params.send===false?'drafted':'submitted'}
+  }
+  if (req.method !== 'doubao/callServerTool') throw Error('Unexpected host method: '+req.method)
+  events.tools.push(req.params)
+  return {content:[],structuredContent:{date:'2026-03-15',products:[
+    {asin:'B0TEST0001', title:'Mock pack', brand:'Test', price:12.5, sales:157, reviews:16, rating:4.5}
+  ]}}
+}
+await bridge.connect(new PostMessageTransport(view.contentWindow,view.contentWindow))
+view.src = '${appOrigin}/index.html' + variant
+`
+const bundle = await build({
+  stdin: { contents: source, resolveDir: dir },
+  format: 'esm',
+  platform: 'browser',
+  bundle: true,
+  write: false,
+  minify: true,
+  logLevel: 'silent',
+})
+const hostPage = `<!doctype html><meta charset="utf-8"><style>
+  body{margin:0}iframe{display:block;border:0;width:100%;height:100vh}
+</style><iframe sandbox="allow-scripts allow-forms" allow="clipboard-write"></iframe>
+<script type="module" src="host.js"></script>`
+const headers = {
+  'Access-Control-Allow-Origin': '*',
+  'Content-Security-Policy': [
+    "default-src 'none'",
+    withNetwork ? 'connect-src ' + domains.join(' ') : "connect-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    'script-src ' + appOrigin,
+    "style-src 'unsafe-inline' " + appOrigin,
+    'img-src data: blob: ' + appOrigin,
+    'font-src data: ' + appOrigin,
+  ].join('; '),
+}
+const browser = await chromium.launch({
+  headless: true,
+  ...(existsSync(chrome) ? { executablePath: chrome } : {}),
+})
+const page = await browser.newPage({ viewport: { width: 920, height: 752 }, serviceWorkers: 'block' })
+page.setDefaultTimeout(6000)
+const failures = []
+page.on('pageerror', (e) => failures.push(e.message))
+page.on('console', (msg) => {
+  if (msg.type() === 'error' && /Content Security Policy/i.test(msg.text())) failures.push(msg.text())
+})
+await page.route('**/*', async (route) => {
+  const u = new URL(route.request().url())
+  if (withNetwork && domains.includes(u.origin)) return route.continue()
+  if (u.origin === hostOrigin) {
+    if (u.pathname === '/host.js')
+      return route.fulfill({
+        contentType: 'text/javascript',
+        body: Buffer.from(bundle.outputFiles[0].contents),
+      })
+    return route.fulfill({ contentType: assets['.html'], body: hostPage })
+  }
+  if (u.origin !== appOrigin || !/^\/[\w.-]+$/.test(u.pathname) || !assets[extname(u.pathname)]) {
+    failures.push('Unexpected request ' + u.origin + u.pathname)
+    return route.abort('blockedbyclient')
+  }
+  const path = join(dist, u.pathname.slice(1))
+  if (!existsSync(path)) {
+    failures.push('Missing asset ' + path)
+    return route.abort('failed')
+  }
+  const body =
+    u.pathname === '/index.html' && u.search === '?enterprise'
+      ? entry.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-enterprise="yes">')
+      : readFileSync(path)
+  return route.fulfill({ contentType: assets[extname(path)], body, headers })
+})
+
+const log = () => page.evaluate(() => window.log)
+const button = (scope, name) => scope.getByRole('button', { name, exact: true })
+const settle = (frame) =>
+  frame.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+async function start(mode = '') {
+  await page.goto(hostOrigin + '/' + mode)
+  await page.waitForFunction(() => window.ready, null, { timeout: 12000 })
+  await page.evaluate(() => window.ping())
+  const frame = page.frames().find((f) => f.url().startsWith(appOrigin))
+  assert.ok(frame, 'Missing sandboxed selection frame')
+  await frame.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+  await frame.getByLabel('选品搜索').waitFor()
+  await frame.evaluate(() => Promise.all([...document.images].map((image) => image.decode())))
+  const site = frame.getByLabel('亚马逊站点')
+  const task = frame.getByRole('dialog')
+  const search = async (query) => {
+    await frame.getByLabel('选品搜索').fill(query)
+    await button(frame, '开始调研').click()
+    await task.waitFor()
+  }
+  return { frame, task, site, search }
+}
+
+async function aboveInput(frame, control) {
+  await settle(frame)
+  const box = await control.boundingBox()
+  const bottom = page.viewportSize().height - 172
+  assert.ok(
+    box && box.y >= 0 && box.y + box.height <= bottom + 1,
+    'Button overlaps the native composer: ' + (await control.innerText()) + ' ' + JSON.stringify(box),
+  )
+}
+
+try {
+  const { frame, task, site, search } = await start()
+  const palette = () =>
+    frame.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())
+  const initial = await palette()
+  assert.ok(initial, 'The bundled stylesheet was not applied')
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((value) => window.changeTheme(value), theme)
+    await frame.waitForFunction((value) => document.documentElement.dataset.theme === value, theme)
+    assert.equal((await palette()) === initial, theme === 'light')
+  }
+  for (const width of [1280, 620, 920]) {
+    await page.setViewportSize({ width, height: 752 })
+    await settle(frame)
+    const overflow = await frame.evaluate(() =>
+      [document.documentElement, document.querySelector('#root')].map(
+        (el) => el.scrollWidth - el.clientWidth,
+      ),
+    )
+    assert.ok(Math.max(...overflow) <= 1, 'Horizontal overflow at ' + width + ' px: ' + overflow)
+  }
+  assert.equal(await site.inputValue(), 'US')
+  await site.selectOption('DE')
+  assert.equal(await site.inputValue(), 'DE')
+  await aboveInput(frame, button(frame, '开始调研'))
+  await search('收纳袋')
+  assert.match(await task.innerText(), /德国站/)
+  assert.equal(await task.getByRole('combobox').inputValue(), 'free')
+  assert.equal(await task.locator('option[value=direct]').count(), 0)
+  await task.getByRole('textbox').first().fill('只看轻便款')
+  const send = button(task, '发送给豆包')
+  await send.waitFor()
+  await aboveInput(frame, send)
+  assert.deepEqual(await log(), { messages: [], downloads: [], links: [], tools: [] })
+  await send.click()
+  await button(frame, '粘贴结果').waitFor()
+  const sent = await log()
+  assert.equal(sent.messages.length, 1)
+  assert.equal(sent.messages[0].role, 'user')
+  assert.equal(sent.messages[0].content.length, 1)
+  const content = sent.messages[0].content[0]
+  assert.equal(content.type, 'text')
+  for (const expected of [
+    '收纳袋',
+    '德国站',
+    'DE',
+    'EUR',
+    '只看轻便款',
+    '公开',
+    '不调用计费',
+    'painPoints',
+    'keywords',
+  ]) {
+    assert.ok(content.text.includes(expected), 'Missing prompt text: ' + expected)
+  }
+  assert.equal(sent.tools.length, 0)
+  await frame.getByLabel('选品笔记').fill('向工厂核对包装尺寸')
+  await button(frame, '加入对比').click()
+  await frame.getByTitle('保存全部调研和试算').click()
+  await page.waitForFunction(() => window.log.downloads.length === 1)
+  const saved = (await log()).downloads[0]
+  assert.equal(saved.mimeType, 'application/json')
+  assert.match(decodeURIComponent(saved.uri), /^file:\/\/\/选品项目-\d{4}-\d\d-\d\d\.json$/)
+  const project = JSON.parse(Buffer.from(saved.blob, 'base64').toString('utf8'))
+  assert.equal(project.format, 'amazon-selection-v1')
+  assert.equal(project.list.length, 1)
+  const [r] = project.list
+  assert.equal(r.site, 'DE')
+  assert.equal(r.query, '收纳袋')
+  assert.equal(r.phase, '待回填')
+  assert.equal(r.memo, '向工厂核对包装尺寸')
+  assert.equal(r.pinned, true)
+  assert.deepEqual(r.products, [])
+
+  await button(frame, '跨境选品').click()
+  await button(frame, '还没想好卖什么').click()
+  assert.equal(await task.getByRole('combobox').inputValue(), 'skill')
+  await button(task, '关闭').click()
+  await search('https://www.amazon.co.jp/dp/B0TEST0002')
+  assert.match(await task.innerText(), /日本站/)
+  await button(task, '关闭').click()
+  assert.equal((await log()).messages.length, 1)
+  await button(frame, '数据来源与帮助').click()
+  await task.getByRole('button', { name: /电商选品/ }).click()
+  await page.waitForFunction(() => window.log.links.length === 1)
+  assert.match((await log()).links[0], /^https:\/\/www\.doubao\.com\/share-skill\//)
+
+  const cancelled = await start('?cancelled')
+  await page.evaluate(() => {
+    window.statusOverride = 'cancelled'
+  })
+  await cancelled.search('旅行收纳袋')
+  await button(cancelled.task, '发送给豆包').click()
+  await cancelled.task.getByText(/未发送|已取消/).waitFor()
+  assert.equal((await log()).messages.length, 1)
+  assert.equal(await button(cancelled.frame, '粘贴结果').count(), 0)
+
+  const limited = await start('?limited')
+  await limited.search('手提袋')
+  await button(limited.task, '复制到豆包使用').waitFor()
+  assert.equal(await button(limited.task, '发送给豆包').count(), 0)
+  assert.deepEqual(await log(), { messages: [], downloads: [], links: [], tools: [] })
+
+  const photo = await start('?photo')
+  await button(photo.frame, '看图找同款').click()
+  await page.evaluate(() => {
+    window.statusOverride = 'drafted'
+  })
+  await button(photo.task, '去豆包添加图片').click()
+  await photo.frame.getByText(/请在豆包会话附上商品图/).waitFor()
+  const draft = (await log()).messages[0]
+  assert.equal(draft.send, false)
+  assert.equal(draft.version, 1)
+  assert.match(draft.message.content[0].text, /没有图/)
+  const manual = await start('?manual')
+  await manual.search('https://www.amazon.de/dp/B0TEST0002?ref=something')
+  await button(manual.task, '打开 Amazon 商品页').click()
+  await page.waitForFunction(() => window.log.links.length === 1)
+  assert.equal((await log()).links[0], 'https://www.amazon.de/dp/B0TEST0002')
+  await manual.task.getByText('手动记下价格').click()
+  await manual.task.getByLabel('核价商品').fill('https://www.amazon.com/dp/B0TEST0002')
+  await manual.task.getByLabel(/页面售价/).fill('24.99')
+  await button(manual.task, '记录并试算').click()
+  await manual.task.getByText(/站点与本次查询不符/).waitFor()
+  await manual.task.getByLabel('核价商品').fill('B0TEST0002')
+  await button(manual.task, '记录并试算').click()
+  await manual.frame.getByText(/商家手工核价/).waitFor()
+  assert.equal(await manual.frame.getByLabel('单件售价').inputValue(), '24.99')
+  assert.equal((await log()).messages.length, 0)
+
+  if (withNetwork) {
+    const live = await start('?live')
+    await live.frame.locator('.case').first().click()
+    await button(live.frame, '按此价试算').first().waitFor({ timeout: 19000 })
+    const count = await live.frame.locator('.offer').count()
+    await button(live.frame, '按此价试算').first().click()
+    await button(live.frame, '更新参考汇率').click()
+    await live.frame.getByText(/Frankfurter ·/).waitFor({ timeout: 13500 })
+    const fx = Number(await live.frame.getByLabel('汇率').inputValue())
+    const price = Number(await live.frame.getByLabel('单件售价').inputValue())
+    assert.ok(count && price > 0 && fx > 0)
+    console.log('PASS public network in simulated host', { count, price, fx })
+  }
+  const pro = await start('?enterprise')
+  await pro.site.selectOption('UK')
+  await pro.search('packing cubes')
+  await pro.task.getByRole('combobox').selectOption('direct')
+  const direct = button(pro.task, '确认查询一次')
+  await aboveInput(pro.frame, direct)
+  assert.equal((await log()).tools.length, 0)
+  await direct.click()
+  await page.waitForFunction(() => window.log.tools.length === 1)
+  const request = (await log()).tools[0]
+  assert.equal(request.server, 'sorftime')
+  assert.equal(request.name, 'product_search')
+  assert.equal(request.arguments.amzSite, 'GB')
+  assert.equal(request.arguments.searchName, 'packing cubes')
+  await pro.frame.getByRole('heading', { name: 'packing cubes', level: 1 }).waitFor()
+  assert.match(await pro.frame.locator('main').innerText(), /157/)
+  assert.equal((await log()).tools.length, 1)
+  assert.equal((await log()).messages.length, 0)
+  assert.deepEqual(failures, [])
+  console.log(
+    'PASS  dist / MCP handshake + ping / themes / site + link / public message / JSON download / limited host / mocked enterprise query',
+  )
+} finally {
+  if (failures.length) console.error('Host diagnostics:', failures.slice(0, 5))
+  await browser.close()
+}

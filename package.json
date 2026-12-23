@@ -1,0 +1,30 @@
+{
+  "name": "amazon-selection-live",
+  "version": "1.1.0",
+  "description": "豆包工作跨境选品工作台",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "node build.mjs && python3 package.py",
+    "test": "node --test *.test.js",
+    "verify": "node verify.mjs && node verify-host.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "lucide-react": "0.562.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "read-excel-file": "6.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "esbuild": "0.28.2",
+    "sharp": "0.35.6",
+    "vite": "7.3.8"
+  }
+}
