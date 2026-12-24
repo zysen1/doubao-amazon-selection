@@ -18,11 +18,11 @@ const labels = {
   brand: 'brand brandname 品牌 品牌名 品牌名称',
   url: 'url link producturl listingurl detailurl amazonurl 商品页 产品链接 商品链接 链接 商品网址 详情页',
   sales:
-    'sales monthlysales monthlysalesvolume salessum30 monthlyunits monthlyunitssold sales30d sales30days units30d last30dayssales monthlysold 月销量 月销 月销件数 月销售量 预估月销量 月销量估计 月销量估算 近30天销量 近30日销量 最近30天销量 30天销量 月销量预估',
+    'sales monthlysales monthlysalesvolume salessum30 monthlyunits monthlyunitssold sales30d sales30days units30d last30dayssales monthlysold 父体预估月销 月销量 月销 月销件数 月销售量 预估月销量 月销量估计 月销量估算 近30天销量 近30日销量 最近30天销量 30天销量 月销量预估',
   price:
     'price currentprice productprice listprice saleprice 售价 价格 单价 现价 产品价格 商品价格 到手价 当前价格',
   reviews:
-    'reviews reviewcount reviewscount numberofreviews ratings ratingscount ratingcount numberofratings 评论数 评论数量 评价数 评价数量 评分数 评分数量 reviews数',
+    'reviews reviewcount reviewscount numberofreviews ratings ratingscount ratingcount numberofratings 评分人数 评论数 评论数量 评价数 评价数量 评分数 评分数量 reviews数',
   rating: 'rating starrating stars ratingvalue score 平均星级 评分 星级 星数 星级评分 产品评分',
   word: 'word keyword searchterm term 关键词 搜索词 关键字 词',
   volume:

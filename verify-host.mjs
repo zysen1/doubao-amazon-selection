@@ -26,28 +26,80 @@ import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/
 import { EmptyResultSchema } from '@modelcontextprotocol/sdk/types.js'
 const view = document.querySelector('iframe')
 const variant = location.search
+const autoRead = ['?auto','?autoSeller'].includes(variant)
 const caps = {openLinks: {}}
 if (variant !== '?limited') Object.assign(caps, {message:{text:{}},downloadFile:{}})
-if (variant === '?enterprise') caps.experimental = {'doubao/workbench':{serverRouting:true}}
+if (['?enterprise','?seller'].includes(variant)) caps.experimental = {'doubao/workbench':{serverRouting:true}}
+if (autoRead) {
+  caps.experimental = {'doubao/workbench':{listArtifacts:{}}}
+  // Routing on the host alone does not grant the personal app its own server.
+  if (variant === '?autoSeller') caps.experimental['doubao/workbench'].serverRouting = true
+  caps.serverResources = {}
+}
+if (variant === '?linked') caps.experimental = {'doubao/deepLink':{sslocal:{versions:[1]}}}
 const bridge = new AppBridge(null, {name:'Selection-Offline-Host', version:'1.0.0'}, caps,
   {hostContext:{theme:'light',platform:'web',displayMode:'fullscreen'}})
 const events = window.log = {messages:[], downloads:[], links:[], tools:[]}
-window.ping = () => bridge.request({method:'ping'}, EmptyResultSchema, {timeout:4000})
+const sync = window.syncLog = {lists:[], reads:[], opens:[]}
+const conversationId='attached-study-19'
+let filename
+window.ping = () => bridge.request({method:'ping'}, EmptyResultSchema, {timeout:12000})
 window.changeTheme = theme => bridge.setHostContext({theme})
 bridge.oninitialized = () => {window.ready = true}
 bridge.onmessage = async message => {
   events.messages.push(message)
-  return {_meta:{'doubao/message':{status:window.statusOverride || 'submitted'}}}
+  const receipt = {status:window.statusOverride || 'submitted'}
+  if (variant === '?linked' || autoRead) receipt.conversationId=conversationId
+  if (autoRead) filename = message.content[0].text.match(/selection-[a-f0-9-]+\\.json/)?.[0]
+  return {_meta:{'doubao/message':receipt}}
+}
+if (autoRead) {
+  bridge.onreadresource = async params => {
+    sync.reads.push(params.uri)
+    if (!filename || params.uri !== 'file:///workspace/'+filename) throw Error('Unrelated file requested')
+    const report = {
+      site:'US',query:'desk lamp',source:'Amazon US',queriedAt:new Date().toISOString(),
+      products:[{asin:'B0TEST0042',title:'Test desk lamp',brand:'Mock',price:28.75,sales:null,
+        rating:4.2,reviews:34,url:'https://www.amazon.com/dp/B0TEST0042'}],
+      keywords:[],painPoints:[],note:'Synthetic public-page report'
+    }
+    if (variant === '?autoSeller') {
+      report.source='卖家精灵 · asin_list'
+      report.period='近30天'
+      report.products[0].sales=96
+      report.note='Synthetic SellerSprite report'
+    }
+    return {contents:[{uri:params.uri,mimeType:'application/json',text:JSON.stringify(report)}]}
+  }
 }
 bridge.onopenlink = async args => {events.links.push(args.url); return {}}
 bridge.ondownloadfile = async args => {events.downloads.push(args.contents[0].resource); return {}}
 bridge.fallbackRequestHandler = async req => {
+  if (req.method==='doubao/listWorkbenchArtifacts' && autoRead) {
+    sync.lists.push(req.params)
+    if (!filename || req.params.session_id!==conversationId) throw Error('No matching session')
+    const row = {artifactId:'matched',type:'file',state:'active',name:filename,
+      sourceConversation:{conversationId},file:{uri:'file:///workspace/'+filename,contentType:'application/json'}}
+    return {items:[{...row,artifactId:'other',sourceConversation:{conversationId:'unrelated'},
+      file:{uri:'file:///other/'+filename}},row]}
+  }
+  if (req.method==='doubao/deepLink' && variant==='?linked') {
+    sync.opens.push(req.params.url)
+    return {}
+  }
   if(req.method==='doubao/createConversationWithMessage'){
     events.messages.push(req.params)
     return {status:req.params.send===false?'drafted':'submitted'}
   }
   if (req.method !== 'doubao/callServerTool') throw Error('Unexpected host method: '+req.method)
   events.tools.push(req.params)
+  if (variant==='?seller') {
+    return {content:[],structuredContent:{dataMode:'NEAR_30_DAYS',dataMonth:null,
+      items:[{asin:'B0TEST1001',title:'Test desk tray',brand:'Mock',currency:'USD',
+        price:25.5,rating:4.2,monthlySales:120,reviewCount:70},
+        {asin:'B0TEST1002',title:'Second test tray',brand:'Demo',currency:'USD',
+        price:34.5,rating:4.8,monthlySales:63,reviewCount:42}]}}
+  }
   return {content:[],structuredContent:{date:'2026-03-15',products:[
     {asin:'B0TEST0001', title:'Mock pack', brand:'Test', price:12.5, sales:157, reviews:16, rating:4.5}
   ]}}
@@ -83,10 +135,12 @@ const headers = {
 }
 const browser = await chromium.launch({
   headless: true,
+  timeout: 90000,
   ...(existsSync(chrome) ? { executablePath: chrome } : {}),
 })
 const page = await browser.newPage({ viewport: { width: 920, height: 752 }, serviceWorkers: 'block' })
-page.setDefaultTimeout(6000)
+page.setDefaultTimeout(30000)
+page.setDefaultNavigationTimeout(60000)
 const failures = []
 page.on('pageerror', (e) => failures.push(e.message))
 page.on('console', (msg) => {
@@ -112,9 +166,10 @@ await page.route('**/*', async (route) => {
     failures.push('Missing asset ' + path)
     return route.abort('failed')
   }
+  const edition = u.search === '?seller' ? 'seller' : u.search === '?enterprise' ? 'yes' : ''
   const body =
-    u.pathname === '/index.html' && u.search === '?enterprise'
-      ? entry.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-enterprise="yes">')
+    u.pathname === '/index.html' && edition
+      ? entry.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-enterprise="' + edition + '">')
       : readFileSync(path)
   return route.fulfill({ contentType: assets[extname(path)], body, headers })
 })
@@ -125,7 +180,7 @@ const settle = (frame) =>
   frame.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 async function start(mode = '') {
   await page.goto(hostOrigin + '/' + mode)
-  await page.waitForFunction(() => window.ready, null, { timeout: 12000 })
+  await page.waitForFunction(() => window.ready)
   await page.evaluate(() => window.ping())
   const frame = page.frames().find((f) => f.url().startsWith(appOrigin))
   assert.ok(frame, 'Missing sandboxed selection frame')
@@ -181,13 +236,16 @@ try {
   assert.match(await task.innerText(), /德国站/)
   assert.equal(await task.getByRole('combobox').inputValue(), 'free')
   assert.equal(await task.locator('option[value=direct]').count(), 0)
+  assert.equal(await task.locator('option[value=sellerDirect]').count(), 0)
   await task.getByRole('textbox').first().fill('只看轻便款')
   const send = button(task, '发送给豆包')
   await send.waitFor()
   await aboveInput(frame, send)
   assert.deepEqual(await log(), { messages: [], downloads: [], links: [], tools: [] })
   await send.click()
-  await button(frame, '粘贴结果').waitFor()
+  await button(frame, '导入报告文件').waitFor()
+  assert.equal(await button(frame, '粘贴结果').count(), 0)
+  assert.equal(await button(frame, '查看豆包调研').count(), 0)
   const sent = await log()
   assert.equal(sent.messages.length, 1)
   assert.equal(sent.messages[0].role, 'user')
@@ -247,7 +305,68 @@ try {
   await button(cancelled.task, '发送给豆包').click()
   await cancelled.task.getByText(/未发送|已取消/).waitFor()
   assert.equal((await log()).messages.length, 1)
-  assert.equal(await button(cancelled.frame, '粘贴结果').count(), 0)
+  assert.equal(await button(cancelled.frame, '导入报告文件').count(), 0)
+
+  const linked = await start('?linked')
+  await linked.search('desk lamp')
+  await button(linked.task, '发送给豆包').click()
+  await button(linked.frame, '导入报告文件').waitFor()
+  await button(linked.frame, '查看豆包调研').click()
+  await page.waitForFunction(() => window.syncLog.opens.length === 1)
+  assert.deepEqual(await page.evaluate(() => window.syncLog), {
+    opens: ['sslocal://flow/chat/chat_page?conversation_id=attached-study-19'],
+    lists: [],
+    reads: [],
+  })
+  assert.equal((await log()).messages.length, 1)
+
+  const auto = await start('?auto')
+  await auto.search('desk lamp')
+  await button(auto.task, '发送给豆包').click()
+  await page.waitForFunction(() => window.log.messages.length === 1)
+  const prompt = (await log()).messages[0].content[0].text
+  const name = prompt.match(/selection-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json/)?.[0]
+  assert.ok(name, 'Report request must contain a unique JSON filename')
+  await auto.frame.getByText('$28.75', { exact: true }).first().waitFor()
+  const sync = await page.evaluate(() => window.syncLog)
+  assert.ok(sync.lists.length >= 1 && sync.lists.every((p) => p.session_id === 'attached-study-19'))
+  assert.deepEqual(sync.reads, ['file:///workspace/' + name])
+  assert.deepEqual((await log()).tools, [])
+  assert.equal((await log()).messages.length, 1)
+  await auto.frame.getByTitle('保存全部调研和试算').click()
+  await page.waitForFunction(() => window.log.downloads.length === 1)
+  const restored = JSON.parse(Buffer.from((await log()).downloads[0].blob, 'base64').toString('utf8'))
+  assert.equal(restored.list.length, 1)
+  assert.equal(restored.list[0].products[0].asin, 'B0TEST0042')
+  assert.equal(restored.list[0].products[0].sales, null)
+
+  const chat = await start('?autoSeller')
+  assert.equal(await chat.frame.getByLabel('选品搜索').inputValue(), '')
+  await button(chat.frame, '卖家精灵查销量').click()
+  const sellerInput = chat.task.getByLabel('卖家精灵商品')
+  await sellerInput.waitFor()
+  assert.equal(await sellerInput.inputValue(), '')
+  assert.equal(await chat.task.locator('option[value=sellerDirect]').count(), 0)
+  assert.equal(await chat.task.getByRole('combobox').inputValue(), 'seller')
+  const sendSeller = button(chat.task, '发送给豆包')
+  assert.equal(await sendSeller.isDisabled(), true)
+  await sellerInput.fill('desk lamp')
+  assert.equal(await sendSeller.isEnabled(), true)
+  assert.equal((await log()).messages.length, 0)
+  await sendSeller.click()
+  await chat.frame.getByText('$28.75', { exact: true }).first().waitFor()
+  const chatLog = await log()
+  assert.equal(chatLog.messages.length, 1)
+  assert.match(chatLog.messages[0].content[0].text, /asin_list/)
+  assert.match(chatLog.messages[0].content[0].text, /desk lamp/)
+  assert.deepEqual(chatLog.tools, [])
+  await chat.frame.getByRole('button', { name: /竞品明细/ }).click()
+  await chat.frame
+    .getByRole('row')
+    .filter({ hasText: 'B0TEST0042' })
+    .getByText('96', { exact: true })
+    .waitFor()
+  assert.match(await chat.frame.locator('main').innerText(), /近\s*30\s*天/)
 
   const limited = await start('?limited')
   await limited.search('手提袋')
@@ -313,9 +432,43 @@ try {
   assert.match(await pro.frame.locator('main').innerText(), /157/)
   assert.equal((await log()).tools.length, 1)
   assert.equal((await log()).messages.length, 0)
+
+  const seller = await start('?seller')
+  await seller.search('desk tray')
+  await seller.task.getByRole('combobox').selectOption('sellerDirect')
+  const confirm = button(seller.task, '确认查询一次')
+  await aboveInput(seller.frame, confirm)
+  assert.deepEqual((await log()).tools, [])
+  await confirm.click()
+  await seller.frame.getByRole('heading', { name: 'desk tray', level: 1 }).waitFor()
+  const directLog = await log()
+  assert.equal(directLog.tools.length, 1)
+  assert.equal(directLog.messages.length, 0)
+  const call = directLog.tools[0]
+  assert.equal(call.server, 'sellersprite')
+  assert.equal(call.name, 'asin_list')
+  assert.equal(call.arguments.marketplace, 'US')
+  assert.equal(call.arguments.keyword, 'desk tray')
+  assert.ok(call.arguments.includeFields.includes('monthlySales'))
+  const report = await seller.frame.locator('main').innerText()
+  assert.match(report, /卖家精灵/)
+  assert.match(report, /近\s*30\s*天/)
+  await seller.frame.getByRole('button', { name: /竞品明细/ }).click()
+  for (const [asin, sales, reviews] of [
+    ['B0TEST1001', '120', '70'],
+    ['B0TEST1002', '63', '42'],
+  ]) {
+    const row = seller.frame.getByRole('row').filter({ hasText: asin })
+    await row.getByText(sales, { exact: true }).waitFor()
+    await row.getByText(reviews, { exact: true }).waitFor()
+  }
+  // Several variants may share a parent estimate. Never add them together.
+  await button(seller.frame, '市场概况').click()
+  assert.equal(await seller.frame.getByText('183', { exact: true }).count(), 0)
+  assert.equal((await log()).tools.length, 1)
   assert.deepEqual(failures, [])
   console.log(
-    'PASS  dist / MCP handshake + ping / themes / site + link / public message / JSON download / limited host / mocked enterprise query',
+    'PASS dist / MCP handshake / deep link / automatic report import / JSON download / limited host / mocked Sorftime and SellerSprite queries',
   )
 } finally {
   if (failures.length) console.error('Host diagnostics:', failures.slice(0, 5))

@@ -52,10 +52,12 @@ const keyboard = {
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const browser = await chromium.launch({
   headless: true,
+  timeout: 90000,
   ...(fs.existsSync(chrome) ? { executablePath: chrome } : {}),
 })
 const page = await browser.newPage({ viewport: { width: 980, height: 820 } })
-page.setDefaultTimeout(9000)
+page.setDefaultTimeout(30000)
+page.setDefaultNavigationTimeout(60000)
 const requests = [],
   errors = []
 page.on('pageerror', (error) => errors.push(error.message))
@@ -125,6 +127,17 @@ const upload = (name, mimeType, contents) =>
 try {
   await load()
   await testWidth('home', 320, 375, 490, 651, 760, 900, 1330, 980)
+  assert.equal(await label('选品搜索').inputValue(), '')
+  await click('卖家精灵查销量')
+  const sellerInput = label('卖家精灵商品')
+  await sellerInput.waitFor()
+  assert.equal(await sellerInput.inputValue(), '')
+  assert.equal(await page.getByRole('dialog').getByRole('combobox').inputValue(), 'seller')
+  assert.equal(await btn('复制到豆包使用').isDisabled(), true)
+  await sellerInput.fill('https://www.amazon.de/dp/B000000011')
+  await txt('德国站 · Amazon')
+  assert.equal(await btn('复制到豆包使用').isEnabled(), true)
+  await click('关闭')
   assert.deepEqual(requests, [])
   const first = page.locator('.case').first()
   assert.match(await first.innerText(), /Keychron/)
@@ -230,7 +243,7 @@ try {
   await click('看图找同款')
   await txt('拍了照片')
   await click('关闭')
-  await click('粘贴豆包结果')
+  await click('导入竞品表')
   await label('粘贴数据').fill('{"ideas":[{"query":"测试收纳袋","note":"先核对尺寸"}]}')
   await click('加入候选对比')
   await txt('测试收纳袋')

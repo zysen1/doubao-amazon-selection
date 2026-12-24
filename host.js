@@ -2,12 +2,13 @@ import { App } from '@modelcontextprotocol/ext-apps'
 import { CallToolResultSchema, ResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { name, version } from './package.json'
 export const embedded = window.parent !== window,
-  enterprise = document.documentElement.dataset.enterprise === 'yes'
+  sellerEdition = document.documentElement.dataset.enterprise === 'seller',
+  enterprise = sellerEdition || document.documentElement.dataset.enterprise === 'yes'
 let connection
 async function connect() {
   if (!embedded) return null
   const app = new App(
-    { name: enterprise ? name + '-pro' : name, version },
+    { name: sellerEdition ? name + '-seller' : enterprise ? name + '-pro' : name, version },
     { availableDisplayModes: ['fullscreen'] },
     { autoResize: false },
   )
@@ -16,7 +17,7 @@ async function connect() {
   await app.connect(undefined, { timeout: 12000 })
   theme(app.getHostContext())
   const caps = app.getHostCapabilities() || {}
-  // Only the enterprise plugin has a Sorftime server. Routing and credentials
+  // Only the enterprise plugin has a data server. Routing and credentials
   // stay in the host, and no request runs before a merchant starts a query.
   const sdk = {}
   if (enterprise && caps.experimental?.['doubao/workbench']?.serverRouting === true) {
@@ -68,7 +69,7 @@ export async function send(s, draft = false) {
         ResultSchema,
         { timeout: 12000 },
       )
-      if (res.status === 'drafted') return 'drafted'
+      if (res.status === 'drafted') return { status: 'drafted' }
     } catch {}
     throw Error('请查看豆包新会话。若没出现草稿，请复制任务并附图发送。')
   }
@@ -80,7 +81,21 @@ export async function send(s, draft = false) {
   }
   const status = result?._meta?.['doubao/message']?.status
   if (status === 'cancelled' || result?.isError) throw Error('本次任务未发送，可复制任务到会话。')
-  return status
+  const id = result?._meta?.['doubao/message']?.conversationId
+  return { status, conversationId: typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : '' }
+}
+export async function openStudy(id) {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id || '')) throw Error('请从最近对话查看本次任务。')
+  const h = await host()
+  const res = await h.app.request(
+    {
+      method: 'doubao/deepLink',
+      params: { url: 'sslocal://flow/chat/chat_page?conversation_id=' + encodeURIComponent(id) },
+    },
+    ResultSchema,
+    { timeout: 8000 },
+  )
+  if (res?.isError || res?.success === false) throw Error('请从最近对话查看本次任务。')
 }
 export async function openLink(url) {
   if (!/^https:\/\//.test(url)) throw Error('仅支持 HTTPS 地址。')

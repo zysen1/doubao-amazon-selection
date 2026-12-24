@@ -60,7 +60,8 @@ import {
   currencyPlan,
   verdict,
   promptFor,
-  parseInput,
+  sellerData,
+  totals,
   toCSV,
   report,
   tasks,
@@ -68,8 +69,11 @@ import {
   shop,
 } from './engine'
 import { shops, queryShop } from './shops'
+import { querySellerSprite } from './sellersprite'
+import { readReport, canReadReport } from './artifacts'
+import { intake, completeStudy } from './intake'
 import { querySorftime } from './connector'
-import { host, send, save, openLink, embedded, copy, enterprise } from './host'
+import { host, send, save, openLink, embedded, copy, enterprise, sellerEdition, openStudy } from './host'
 import logo from './icon.svg'
 import './style.css'
 const root = document.getElementById('root')
@@ -202,7 +206,8 @@ function App() {
     if (!data.length) return tip('还没有调研。查询官网报价或输入商品开始。')
     const batches = [[]]
     let size = 0
-    for (const item of data) {
+    for (const entry of data) {
+      const { request, ...item } = entry
       const text = JSON.stringify(item)
       try {
         checkText(text)
@@ -424,9 +429,11 @@ function Home({ q, Q }) {
             导入竞品表
           </button>
           <em />
-          <button onClick={() => imp()}>
-            <ClipboardPaste />
-            粘贴豆包结果
+          <button
+            onClick={() => run(q.trim() || '输入商品', undefined, { sellerStart: true, editable: !q.trim() })}
+          >
+            <Database />
+            卖家精灵查销量
           </button>
         </div>
       </section>
@@ -534,10 +541,30 @@ function Help() {
     </Panel>
   )
 }
-function Task({ x, action, extraText = '' }) {
+function Task({ x: initial, action, extraText = '', sellerStart = false, editable = false }) {
+  const [input, Input] = state(editable ? '' : initial.query)
+  let x = initial,
+    inputError = ''
+  if (editable)
+    try {
+      x = { ...initial, ...target(input, initial.site) }
+    } catch (e) {
+      inputError = e.message
+    }
+  const [filename] = state(() => 'selection-' + crypto.randomUUID() + '.json')
   const { close, view, linked, imp } = useDesk()
   const [done, Done] = state(false),
-    [svc, V] = state(action === 'find' ? 'skill' : action === 'sample' ? 'local' : 'free'),
+    [svc, V] = state(
+      sellerStart
+        ? sellerEdition
+          ? 'sellerDirect'
+          : 'seller'
+        : action === 'find'
+          ? 'skill'
+          : action === 'sample'
+            ? 'local'
+            : 'free',
+    ),
     [busy, B] = state(false),
     [extra, E] = state(extraText),
     [status, Z] = state(''),
@@ -545,17 +572,17 @@ function Task({ x, action, extraText = '' }) {
   const direction = action === 'find',
     photo = action === 'photo',
     sample = action === 'sample',
-    direct = svc === 'direct',
+    direct = svc === 'direct' || svc === 'sellerDirect',
     manual = linked !== 'ready'
   let message = '',
     invalid = ''
   try {
-    message = promptFor(x, action, direct ? 'sorftime' : svc, extra)
+    message = promptFor(x, action, direct ? (sellerEdition ? 'seller' : 'sorftime') : svc, extra, filename)
   } catch (e) {
     invalid = e.message
   }
   async function proceed(onlyCopy = false) {
-    if (busy || invalid) return
+    if (busy || invalid || inputError) return
     B(true)
     Z('')
     try {
@@ -567,15 +594,26 @@ function Task({ x, action, extraText = '' }) {
       }
       if (direct) {
         const h = await host(),
-          d = await querySorftime(h?.sdk.workbench, {
+          d = await (sellerEdition ? querySellerSprite : querySorftime)(h?.sdk.workbench, {
             site: x.site,
             query: x.query,
             asin: x.asin || target(x.query, x.site).asin,
           })
-        view(record({ ...d, channel: 'mcp', query: x.query, site: x.site, phase: '待核价' }))
+        view(
+          record({
+            ...d,
+            channel: sellerEdition ? 'seller' : 'mcp',
+            asin: x.asin,
+            query: x.query,
+            site: x.site,
+            phase: '待核价',
+          }),
+          sellerEdition ? 1 : 0,
+        )
         return
       }
-      const status = manual ? await copy(message) : await send(message, photo)
+      const receipt = manual ? await copy(message) : await send(message, photo)
+      const status = receipt?.status
       let how = manual
         ? '已复制，请粘贴到豆包会话。'
         : status === 'drafted'
@@ -592,16 +630,22 @@ function Task({ x, action, extraText = '' }) {
         Z(how + ' 货源表将在会话里显示。')
         return
       }
-      if (direction) {
-        Done(true)
-        Z(how + ' 拿到三个方向后，复制回复末尾的数据块。')
-        return
-      }
       const fresh =
         x.products.length || x.keywords.length || x.painPoints.length
           ? record({ site: x.site, query: x.query, asin: x.asin })
           : x
-      view({ ...fresh, phase: '待回填', note: how + ' 复制回复末尾的数据块，点「粘贴结果」即可生成报告。' })
+      view({
+        ...fresh,
+        phase: '待回填',
+        note: how,
+        request: {
+          filename,
+          action,
+          provider: svc,
+          conversationId: receipt?.conversationId || '',
+          submitted: status === 'submitted',
+        },
+      })
     } catch (e) {
       Z(e.message)
       U(true)
@@ -614,11 +658,25 @@ function Task({ x, action, extraText = '' }) {
       <div className="body stack">
         <div>
           <div className="sub">{siteName(x.site)} · Amazon</div>
-          <h2 className="wrap">
-            {direction ? '想从什么条件开始？' : photo ? '拍了照片，想找同款？' : x.query}
-          </h2>
+          {editable ? (
+            <label className="field">
+              查哪个商品？
+              <input
+                autoFocus
+                aria-label="卖家精灵商品"
+                placeholder="输入品名、ASIN 或 Amazon 链接"
+                maxLength={2000}
+                value={input}
+                onChange={(e) => Input(e.target.value)}
+              />
+            </label>
+          ) : (
+            <h2 className="wrap">
+              {direction ? '想从什么条件开始？' : photo ? '拍了照片，想找同款？' : x.query}
+            </h2>
+          )}
         </div>
-        {['market', 'rivals'].includes(action) && <AmazonCheck x={x} />}
+        {!inputError && ['market', 'rivals'].includes(action) && <AmazonCheck x={x} />}
         {photo && (
           <p>
             下一步在豆包会话里添加照片或商品截图。豆包先识别规格和关键词，再找同款。请遮住订单和个人信息。
@@ -640,7 +698,7 @@ function Task({ x, action, extraText = '' }) {
         )}
         {!sample && (
           <label className="field">
-            用什么资料
+            数据来源
             <select
               value={svc}
               onChange={(e) => {
@@ -653,22 +711,32 @@ function Task({ x, action, extraText = '' }) {
               <option value="free">豆包联网搜索 · 查公开原页</option>
               {!photo && !direction && action !== 'sourcing' && (
                 <>
-                  <option value="seller">卖家精灵 · Amazon 竞品与关键词</option>
+                  <option value="seller">卖家精灵 · 预估月销与竞品</option>
                   <option value="fusion">卖家精灵融合版 · 跨平台对照</option>
                   <option value="sorftime">Sorftime · 需先连接</option>
                 </>
               )}
-              {enterprise && ['market', 'rivals'].includes(action) && (
-                <option value="direct">Sorftime 企业直查 · 1 次请求</option>
-              )}
+              {enterprise &&
+                ['market', 'rivals'].includes(action) &&
+                (sellerEdition ? (
+                  <option value="sellerDirect">卖家精灵企业直查 · 单次请求</option>
+                ) : (
+                  <option value="direct">Sorftime 企业直查 · 1 次请求</option>
+                ))}
             </select>
           </label>
         )}
         {!sample && svc !== 'free' && svc !== 'skill' && (
           <p className="warn">
             {direct
-              ? '只提交站点和查询词，直接读取商品。补充要求只用于豆包会话。'
-              : '只查已连接的市场数据，最多 2 次查询。'}
+              ? sellerEdition
+                ? x.asin
+                  ? '本次只查该 ASIN。查同类请用当地品类词。'
+                  : '按当地语言关键词查询一页，直接载入竞品。'
+                : '只提交站点和查询词，直接读取商品。'
+              : svc === 'seller'
+                ? '请先连接橙色 S「卖家精灵」。本次最多查询两次，父体销量为估算。'
+                : '只查已连接的市场数据，最多 2 次查询。'}
             可能消耗服务额度。
             {shop[svc] && (
               <button className="link" onClick={() => openLink(shop[svc]).catch((e) => Z(e.message))}>
@@ -693,7 +761,7 @@ function Task({ x, action, extraText = '' }) {
                   ? '生成货源对照表和询价草稿，不联系供应商。'
                   : direction
                     ? '先选出三个品类，再逐个调研。没有安装技能时，豆包可以按你的条件查公开资料。'
-                    : '回复会显示在豆包会话里。复制末尾的数据块，回到这里查看对比。'}
+                    : '豆包会话将直接展示对比表。支持读取报告时自动带回，否则可导入文件。'}
             </small>
             <details open={details} onToggle={(e) => U(e.currentTarget.open)}>
               <summary>查看发给豆包的内容</summary>
@@ -701,9 +769,9 @@ function Task({ x, action, extraText = '' }) {
             </details>
           </>
         )}
-        {(status || invalid) && (
+        {(status || invalid || (input && inputError)) && (
           <p role="status" className="accent">
-            {invalid || status}
+            {inputError || invalid || status}
           </p>
         )}
       </div>
@@ -716,12 +784,16 @@ function Task({ x, action, extraText = '' }) {
         ) : (
           <>
             {!manual && !direct && (
-              <button disabled={busy} onClick={() => proceed(true)}>
+              <button disabled={busy || !!inputError} onClick={() => proceed(true)}>
                 <Copy />
                 复制任务
               </button>
             )}
-            <button className="primary" disabled={busy || !!invalid} onClick={() => proceed()}>
+            <button
+              className="primary"
+              disabled={busy || !!invalid || !!inputError}
+              onClick={() => proceed()}
+            >
               <Send />
               {busy
                 ? '处理中…'
@@ -755,7 +827,7 @@ function Import({ x }) {
     O(null)
     if (!text.trim()) return
     try {
-      const a = parseInput(text)
+      const a = intake(text, s)
       O(a)
       const d = a.data
       if (d) {
@@ -829,6 +901,7 @@ function Import({ x }) {
     view(
       record({
         ...(same ? x : {}),
+        request: undefined,
         ...d,
         site: s,
         query: name.trim(),
@@ -866,7 +939,7 @@ function Import({ x }) {
             value={raw}
             maxLength={5000000}
             onChange={(e) => load(e.target.value)}
-            placeholder={'复制豆包回复末尾的代码块，或直接从表格复制含标题行的内容。\\nASIN、品牌、价格、月销量、评分、评论数…'.replace(
+            placeholder={'也可粘贴带标题的表格或 JSON。\\nASIN、品牌、价格、月销量、评分、评论数…'.replace(
               '\\n',
               '\n',
             )}
@@ -922,7 +995,7 @@ function Import({ x }) {
 }
 function Detail() {
   const { r, view, nav, pin, tab, run, imp, write, update, goUrl, live } = useDesk()
-  const s = useMemo(() => summarize(r.products), [r.products]),
+  const s = useMemo(() => totals(r), [r.products, r.channel, r.source]),
     [band, G] = state(null)
   const data = !!(r.products.length + r.keywords.length + r.painPoints.length)
   const switchTab = (t, b = null) => {
@@ -986,6 +1059,8 @@ function Detail() {
       </div>
       {tab === 3 ? (
         <Profit />
+      ) : !data && r.request ? (
+        <Pending key={r.request.filename} />
       ) : !data ? (
         <div className="blank">
           <MessageSquareText />
@@ -1040,7 +1115,8 @@ function Detail() {
 function Overview({ s, switchTab }) {
   const { r, run } = useDesk(),
     bars = bins(r.products),
-    bs = brands(r.products),
+    seller = sellerData(r),
+    bs = seller ? [] : brands(r.products),
     max = Math.max(...bars.map((b) => b.count))
   return (
     <div className="stack">
@@ -1066,12 +1142,23 @@ function Overview({ s, switchTab }) {
       <div className="stats">
         {[
           ['售价中位数', money(s.medianPrice, r.site), s.priceCount + ' 款有价格'],
-          ['样本月销合计', f(s.totalSales), s.salesCount + ' / ' + s.count + ' 款有销量'],
-          ['前三款销量占比', pct(s.top3Share), '按有销量的样本'],
+          ...(seller
+            ? [
+                ['有销量的商品', s.salesCount + ' / ' + s.count, '父体预估值，不累加'],
+                ['销量周期', r.period || '待核实', '以卖家精灵返回为准'],
+              ]
+            : [
+                ['样本月销合计', f(s.totalSales), s.salesCount + ' / ' + s.count + ' 款有销量'],
+                ['前三款销量占比', pct(s.top3Share), '按有销量的样本'],
+              ]),
           [
-            '评论数中位数',
+            seller ? '评分人数中位数' : '评论数中位数',
             f(s.medianReviews),
-            s.reviewCount ? s.lowReviewCount + ' 款不足 100 条' : '缺少评论数',
+            seller
+              ? '评分人数不等于评论数'
+              : s.reviewCount
+                ? s.lowReviewCount + ' 款不足 100 条'
+                : '缺少评论数',
           ],
         ].map(([k, v, d]) => (
           <div key={k}>
@@ -1103,28 +1190,41 @@ function Overview({ s, switchTab }) {
           )}
           <small>点击价格带看竞品，区间含左端，不含右端。</small>
         </section>
-        <section className="paper">
-          <div className="heading">
-            <h3>哪些品牌卖得多？</h3>
-            <small>样本销量占比</small>
-          </div>
-          {bs.length ? (
-            bs.slice(0, 5).map((b, i) => (
-              <div className="bar rank" key={i}>
-                <span title={b.name}>{b.name}</span>
-                <i>
-                  <u style={{ width: (b.share || 0) * 100 + '%' }} />
-                </i>
-                <b>{pct(b.share)}</b>
-              </div>
-            ))
-          ) : (
-            <p>暂无同时包含品牌和月销量的商品。</p>
-          )}
-          <small>
-            仅含品牌与销量齐全的 {r.products.filter((p) => p.brand && p.sales != null).length} 款。
-          </small>
-        </section>
+        {seller ? (
+          <section className="paper stack">
+            <h3>销量怎么读？</h3>
+            <p>
+              卖家精灵提供父体预估月销量。同款的颜色、尺寸等可能共用一个数值，不能相加，也不能当成店铺实际订单量。
+            </p>
+            <button className="link" onClick={() => switchTab(1)}>
+              查看单款预估月销
+              <ChevronRight />
+            </button>
+          </section>
+        ) : (
+          <section className="paper">
+            <div className="heading">
+              <h3>哪些品牌卖得多？</h3>
+              <small>样本销量占比</small>
+            </div>
+            {bs.length ? (
+              bs.slice(0, 5).map((b, i) => (
+                <div className="bar rank" key={i}>
+                  <span title={b.name}>{b.name}</span>
+                  <i>
+                    <u style={{ width: (b.share || 0) * 100 + '%' }} />
+                  </i>
+                  <b>{pct(b.share)}</b>
+                </div>
+              ))
+            ) : (
+              <p>暂无同时包含品牌和月销量的商品。</p>
+            )}
+            <small>
+              仅含品牌与销量齐全的 {r.products.filter((p) => p.brand && p.sales != null).length} 款。
+            </small>
+          </section>
+        )}
       </div>
       <div className="next">
         <button className="outline" onClick={() => switchTab(2)}>
@@ -1148,6 +1248,9 @@ function bandLabel(b) {
 }
 function Products({ s, band, clear, quickStart }) {
   const { r, goUrl, run, write, view, imp } = useDesk()
+  const seller = sellerData(r),
+    salesLabel = seller ? '父体预估月销' : '月销量',
+    reviewLabel = seller ? '评分人数' : '评论数'
   const [key, K] = state(''),
     [quick, U] = state(quickStart),
     [order, O] = state('sales'),
@@ -1178,13 +1281,14 @@ function Products({ s, band, clear, quickStart }) {
           '标题',
           '品牌',
           '价格',
-          '月销量',
+          salesLabel,
           '评分',
-          '评论数',
+          reviewLabel,
           '商品链接',
           '来源',
           '统计日',
           '查询时间',
+          '销量周期',
         ],
         ...rows.map((p) => [
           r.site,
@@ -1199,6 +1303,7 @@ function Products({ s, band, clear, quickStart }) {
           r.source,
           r.date,
           r.queriedAt,
+          r.period,
         ]),
       ]),
       'text/csv',
@@ -1212,7 +1317,7 @@ function Products({ s, band, clear, quickStart }) {
           {Object.entries({
             sales: '月销从高到低',
             price: '价格从低到高',
-            reviews: '评论从少到多',
+            reviews: seller ? '评分人数从少到多' : '评论从少到多',
             rating: '评分从高到低',
           }).map(([k, v]) => (
             <option key={k} value={k}>
@@ -1220,15 +1325,23 @@ function Products({ s, band, clear, quickStart }) {
             </option>
           ))}
         </select>
-        <button className={quick ? 'soft' : 'outline'} aria-pressed={quick} onClick={() => U(!quick)}>
-          <Filter />
-          低评高销
-        </button>
+        {!seller && (
+          <button className={quick ? 'soft' : 'outline'} aria-pressed={quick} onClick={() => U(!quick)}>
+            <Filter />
+            低评高销
+          </button>
+        )}
         <button disabled={!rows.length} onClick={exportRows}>
           <Download />
           导出 {rows.length} 款
         </button>
       </div>
+      {seller && (
+        <small>
+          卖家精灵 · {r.period || '周期待核实'} ·
+          月销为父体估算，不同规格可能共用同一销量。评分人数与文字评论数不同。
+        </small>
+      )}
       {band && (
         <button className="soft" onClick={clear}>
           {bandLabel(band)} {sites[r.site][2]}
@@ -1242,7 +1355,7 @@ function Products({ s, band, clear, quickStart }) {
             <table>
               <thead>
                 <tr>
-                  {['商品 / ASIN', '价格', '月销量', '评分', '评论数', '进一步看'].map((m) => (
+                  {['商品 / ASIN', '价格', salesLabel, '评分', reviewLabel, '进一步看'].map((m) => (
                     <th key={m}>{m}</th>
                   ))}
                 </tr>
@@ -1567,7 +1680,7 @@ function Compare() {
   const { list, pins, view, pin, nav, update, live, write } = useDesk()
   const cols = ['方向', '售价中位数', '样本月销', '前三款占比', '单件贡献', '贡献率', '决定']
   const metrics = (d) => {
-    const s = summarize(d.products),
+    const s = totals(d),
       c = calc(d.plan)
     return [
       money(s.medianPrice, d.site),
@@ -1681,7 +1794,9 @@ function Compare() {
               </tbody>
             </table>
           </div>
-          <small>样本月销仅合计有值的商品。先核对站点、日期与样本范围，避免将不同口径直接排序。</small>
+          <small>
+            卖家精灵的父体销量不相加。其他样本只合计有值的商品。先核对站点、日期与样本范围，避免将不同口径直接排序。
+          </small>
         </>
       ) : (
         <div className="blank">
@@ -2034,5 +2149,136 @@ function AmazonCheck({ x }) {
       </details>
       {error && <small className="warn">{error}</small>}
     </div>
+  )
+}
+
+function Pending() {
+  const { r, view, nav, tip, L, imp } = useDesk()
+  const input = useRef(),
+    latest = useRef(r),
+    reading = useRef(false)
+  latest.current = r
+  const { filename, submitted, conversationId } = r.request
+  const [message, M] = state(''),
+    [watching, W] = state(false),
+    [retry, R] = state(0)
+  function complete(text, strict) {
+    const current = latest.current
+    if (reading.current || current.request?.filename !== filename) return
+    const { item, ideas } = completeStudy(text, current, strict)
+    reading.current = true
+    if (ideas) {
+      const next = ideas.map((d) => record({ ...d, site: current.site, pinned: true }))
+      L((a) => [...next, ...a.filter((x) => x.id !== current.id)])
+      nav('compare')
+    } else view(item, sellerData(item) ? 1 : 0)
+    tip(strict ? '已读入本次报告，请核对来源和时间' : '已导入报告')
+  }
+  useEffect(() => {
+    if (!submitted || !conversationId) return
+    const controller = new AbortController(),
+      signal = controller.signal
+    let timer,
+      attempts = 0
+    async function poll() {
+      try {
+        const h = await host()
+        if (signal.aborted || !canReadReport(h, conversationId)) return
+        W(true)
+        const text = await readReport(h, { conversationId, filename, signal })
+        if (signal.aborted) return
+        if (text) return complete(text, true)
+        if (++attempts < 36) timer = setTimeout(poll, 5000)
+        else {
+          W(false)
+          M('报告尚未生成。可稍后重新读取，不会发起新查询。')
+        }
+      } catch (e) {
+        if (signal.aborted) return
+        W(false)
+        if (e.code !== 'UNSUPPORTED') M(e.message || '暂时无法读取，请查看豆包会话。')
+      }
+    }
+    poll()
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [filename, retry])
+  async function load(file) {
+    if (!file) return
+    try {
+      if (file.size > 20 * 1024 * 1024) throw Error('报告超过 20 MB，请拆分后通过顶部「导入」打开。')
+      const text = await file.text()
+      if (input.current) complete(text, false)
+    } catch (e) {
+      M(e.message)
+    }
+  }
+  return (
+    <section
+      className="blank"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault()
+        load(e.dataTransfer.files[0])
+      }}
+    >
+      <MessageSquareText />
+      <h2>{watching ? '正在等豆包的调研报告' : '先在豆包会话看结果'}</h2>
+      <p>{r.note}</p>
+      <p>
+        {watching
+          ? '保持页面打开，生成后自动载入。'
+          : '如需对比或算利润，把豆包生成的 JSON 报告拖到这里，或选择文件。'}
+      </p>
+      {r.request.provider === 'seller' && (
+        <p>若提示未连接，请在豆包「插件」里连接橙色 S 的「卖家精灵」，再回到会话继续。</p>
+      )}
+      <input
+        hidden
+        type="file"
+        ref={input}
+        accept=".json,application/json"
+        onChange={(e) => {
+          load(e.target.files[0])
+          e.target.value = ''
+        }}
+      />
+      <div className="buttons">
+        {conversationId && (
+          <button
+            className="primary"
+            onClick={() => openStudy(conversationId).catch(() => tip('请在豆包的最近对话中查看本次调研。'))}
+          >
+            查看豆包调研
+            <ArrowUpRight />
+          </button>
+        )}
+        <button className={conversationId ? 'outline' : 'primary'} onClick={() => input.current.click()}>
+          <Upload />
+          导入报告文件
+        </button>
+        <button className="link" onClick={() => imp(r)}>
+          已有竞品表
+        </button>
+      </div>
+      {message && (
+        <p role="alert">
+          {message}
+          {!watching && submitted && conversationId && (
+            <button
+              className="link"
+              onClick={() => {
+                M('')
+                R((x) => x + 1)
+              }}
+            >
+              重新读取
+            </button>
+          )}
+        </p>
+      )}
+    </section>
   )
 }

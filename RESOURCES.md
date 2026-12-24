@@ -1,8 +1,10 @@
-# 企业团队如何随工作台预装商店资源
+# 团队如何预装豆包商店的插件和技能
 
-团队要统一安装选品工具时，可以生成一个企业预装版。默认的通用版和企业版都不预装商店资源。找不到可核实的资源时，继续用默认版即可。
+**商家直接使用 [1.2.0 安装包](./README.md) 即可。** 下面的命令供团队管理员定制安装包。个人版、卖家精灵企业版、Sorftime 企业版默认都不预装外部商店资源。
 
-预装版沿用企业版的插件标识和版本号，适合作为同一企业工程的定制包。安装工作台时，豆包会一并发起资源安装。工具启用、账号授权和付费额度仍由平台及各服务商管理。移除预装声明不会卸载成员已经安装的工具。[豆包工作台开发规范](https://open.doubao.com/document/plugin-docs-center/build/custom-workplace/develop-custom-workplace.md)
+预装只让豆包在导入工作台时一并发起资源安装。每位成员仍需按账号权限启用并授权，相关费用和额度由服务商管理。个人版预装卖家精灵后仍通过会话调研。企业直查另需豆包环境支持服务调用，并在授权页连接对应的 MCP 服务。报告能否自动读取取决于豆包对本次会话开放的文件权限，详见[报告读取条件](./README.md#会话里有结果工作台没显示怎么办)。
+
+定制包沿用所选版本的插件标识与版本号。移除预装声明不会卸载成员已经安装的工具。参见[豆包工作台开发规范](https://open.doubao.com/document/plugin-docs-center/build/custom-workplace/develop-custom-workplace.md)。
 
 ## 1. 从豆包商店核实 ID
 
@@ -26,7 +28,7 @@ dbx workbench resource search "卖家精灵融合版" --source store --json
 
 ## 2. 填写团队清单
 
-在项目根目录执行以下命令。已有最新构建的 `dist/` 和本地依赖时可以跳过。
+在仓库根目录使用 Node.js 22.13 或更高版本和 Python 3。首次打包或源码更新后先运行以下命令，生成最新的 `dist/` 和 `release/`。
 
 ```sh
 npm ci
@@ -45,29 +47,50 @@ node build.mjs
 }
 ```
 
-## 3. 生成并核对企业预装版
+## 3. 选择一个版本打包
+
+同一份清单可用于不同版本。按需要选择下面一条命令，每次只生成一个定制包，输出在 `release/custom/`。
 
 ```sh
-python3 package.py --store-resources release/team-resources.json
+# 个人版
+python3 package.py --store-resources release/team-resources.json --provider personal
+
+# 卖家精灵企业版
+python3 package.py --store-resources release/team-resources.json --provider sellersprite
+
+# Sorftime 企业版
+python3 package.py --store-resources release/team-resources.json --provider sorftime
 ```
 
-命令仅生成 `release/custom/跨境选品工作台-企业预装版.zip`。它使用本地文件，检查字段、来源、空值和重复项。资源归属及可用性需要在第一步通过豆包核实。命令报错时，目录里可能保留上一次成功的包，请先修正清单再重新打包。
+| 版本参数 | 输出文件名 | 直查服务 |
+| --- | --- | --- |
+| `personal` | `跨境选品工作台-个人预装版.zip` | 无 |
+| `sellersprite` | `跨境选品工作台-卖家精灵企业预装版.zip` | 卖家精灵 MCP |
+| `sorftime` | `跨境选品工作台-企业预装版.zip` | Sorftime MCP |
 
-在项目根目录运行以下检查，确保 ZIP 内的声明与刚才核实的清单完全一致。
+`--provider` 只能与 `--store-resources` 一起使用。为兼容旧命令，只提供清单时默认生成 Sorftime 企业预装版。无需预装时运行 `npm run build`，一次生成三个标准包。
+
+打包工具在本地检查字段、来源、空值和重复项，资源归属及可用性需要在第一步通过豆包核实。命令报错后目录里可能保留旧包，请先修正清单，再重新打包。
+
+## 4. 核对资源与授权
+
+在仓库根目录运行以下检查，将首行的 ZIP 路径换成上一步生成的文件。
 
 ```sh
-python3 - <<'PY'
+python3 - "release/custom/跨境选品工作台-卖家精灵企业预装版.zip" <<'PYTHON'
 import json
+import sys
 from pathlib import Path
 from zipfile import ZipFile
 
 expected = json.loads(Path("release/team-resources.json").read_text(encoding="utf-8-sig"))
-with ZipFile("release/custom/跨境选品工作台-企业预装版.zip") as package:
+with ZipFile(sys.argv[1]) as package:
     actual = json.loads(package.read("com.doubao/workbench/preinstall-resources.json"))
+    plugin = json.loads(package.read("plugin.json"))
 if actual != expected:
     raise SystemExit("清单不一致，请重新打包")
-print("已核对商店资源", len(actual["preinstallResources"]), "项")
-PY
+print(plugin["name"], plugin["version"], "已核对商店资源", len(actual["preinstallResources"]), "项")
+PYTHON
 ```
 
-先在团队测试账号上导入并检查实际安装项和授权提示。成员没有某项服务权限时，可以使用公开资料或导入竞品表继续选品。
+先用团队测试账号导入，核对工作台名称、实际安装项和授权提示。卖家精灵企业版只在豆包授权页填卖家精灵 MCP 密钥，Sorftime 企业版填不带 `Bearer` 前缀的 Account-SK。不要把凭据写进清单或分发包。成员未开通相关服务时，可用公开资料或导入竞品表继续选品。

@@ -38,7 +38,7 @@ await appendFile('dist/app.js', '\n/*!\n' + notices.join('\n---\n\n').replaceAll
 const webp = await readFile('assets/products.webp')
 await writeFile('dist/cases.webp', webp)
 const head =
-  '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>跨境选品工作台 · 实时版</title><meta name="viewport" content="width=device-width,initial-scale=1">'
+  '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>跨境选品工作台 · 亚马逊版</title><meta name="viewport" content="width=device-width,initial-scale=1">'
 const body = '</head><body><div id="root"></div><img hidden id="covers" alt="" src="'
 const tail = '</body></html>'
 await writeFile(
