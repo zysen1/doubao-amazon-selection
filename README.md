@@ -1,8 +1,8 @@
-# 跨境选品工作台 · 亚马逊版
+# 亚马逊选品 · 销量与竞品
 
 在豆包工作里输入商品词、ASIN 或 Amazon 链接，比较同款售价和预估月销，再按自己的成本算每单能留下多少钱。
 
-| 我想怎么用 | 下载 1.2.0 安装包 | 结果在哪里 |
+| 我想怎么用 | 下载 1.2.1 安装包 | 结果在哪里 |
 | --- | --- | --- |
 | 第一次用，或已在豆包连接卖家精灵 | **[个人版](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection.zip)** | 在豆包会话看结论。能否自动带回报告取决于豆包权限 |
 | 团队已开通卖家精灵 MCP | [卖家精灵企业版](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection-sellersprite.zip) | 企业环境支持直查且完成授权后，在工作台看竞品和预估月销 |

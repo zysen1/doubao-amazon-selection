@@ -25,7 +25,8 @@ const record = {
 }
 
 test('Doubao JSON survives code blocks, preambles, UK alias and a second import', () => {
-  const block = '豆包返回的内容\n```json\n' + JSON.stringify({ ...record, site: 'GB' }) + '\n```\n资料仅供参考'
+  const block =
+    '豆包返回的内容\n```json\n' + JSON.stringify({ ...record, site: 'GB' }) + '\n```\n资料仅供参考'
   const parsed = parseResearch(block)
   assert.deepEqual(parsed, { ...record, warnings: [] })
   assert.deepEqual(parseResearch(JSON.stringify(parsed)), parsed)
@@ -63,7 +64,9 @@ test('Sorftime consolidated data.json keeps only competitors, monthly searches a
   const output = parseResearch({
     metadata: { keyword: 'cup', site: 'US', date: '20260130' },
     market_overview: { top100_monthly_sales: 600 },
-    competitors: [{ asin: 'B000000009', title: 'Cup', price: 12, monthly_sales: 120, reviews: 540, rating: 4.6 }],
+    competitors: [
+      { asin: 'B000000009', title: 'Cup', price: 12, monthly_sales: 120, reviews: 540, rating: 4.6 },
+    ],
     keywords: { cup: { monthly_search: 600, weekly_search: 150 }, lid: { monthly_search: 0 } },
     voc_analysis: { dimensions: [{ pain_point: '磨损', frequency: 5, product_solution: '测耐磨性能' }] },
     decision: { overall_score: 9 },
@@ -275,7 +278,10 @@ test('MCP JSON-RPC and SSE envelopes decode only the returned data, including es
   const expected = parseResearch(data)
   assert.deepEqual(parseResearch(normal), expected)
   assert.deepEqual(parseResearch('event: message\ndata: ' + encoded + '\n\ndata: [DONE]'), expected)
-  assert.deepEqual(parseResearch({ result: { structuredContent: data, content: [{ text: 'other' }] } }), expected)
+  assert.deepEqual(
+    parseResearch({ result: { structuredContent: data, content: [{ text: 'other' }] } }),
+    expected,
+  )
   assert.throws(() => parseResearch('data: [DONE]'), /完整/)
 })
 
@@ -286,4 +292,17 @@ test('ASIN column also accepts Amazon product links pasted directly from a brows
   assert.equal(product.products[0].url, 'https://www.amazon.co.jp/dp/B000000001')
   // A generic sales column lacking a period cannot be assumed to contain monthly units.
   assert.equal(product.products[0].sales, null)
+})
+
+test('Public purchase hints stay separate from sales and survive file import', () => {
+  const r = parseResearch(
+    'ASIN,近30天购买提示,销量周期,价格\nB0TEST0001,200+,近30天,89\nB0TEST0002,<50,近30天,81\nB0TEST0003,90,近30天,74',
+  )
+  assert.deepEqual(
+    r.products.map((p) => p.purchaseHint),
+    ['200+', '<50', undefined],
+  )
+  assert.ok(r.products.every((p) => p.sales === null))
+  assert.equal(r.period, '近30天')
+  assert.equal(parseResearch(JSON.stringify(r)).products[1].purchaseHint, '<50')
 })

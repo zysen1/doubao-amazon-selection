@@ -1248,12 +1248,14 @@ function bandLabel(b) {
 }
 function Products({ s, band, clear, quickStart }) {
   const { r, goUrl, run, write, view, imp } = useDesk()
+  const hasHints = r.products.some((p) => p.purchaseHint),
+    hintsOnly = hasHints && !s.salesCount
   const seller = sellerData(r),
     salesLabel = seller ? '父体预估月销' : '月销量',
     reviewLabel = seller ? '评分人数' : '评论数'
   const [key, K] = state(''),
     [quick, U] = state(quickStart),
-    [order, O] = state('sales'),
+    [order, O] = state(s.salesCount ? 'sales' : 'price'),
     [limit, L] = state(20)
   const rows = r.products
     .filter(
@@ -1282,6 +1284,7 @@ function Products({ s, band, clear, quickStart }) {
           '品牌',
           '价格',
           salesLabel,
+          '近30天购买提示',
           '评分',
           reviewLabel,
           '商品链接',
@@ -1297,6 +1300,7 @@ function Products({ s, band, clear, quickStart }) {
           p.brand,
           p.price,
           p.sales,
+          p.purchaseHint,
           p.rating,
           p.reviews,
           p.asin ? link(r.site, p.asin) : p.url,
@@ -1308,16 +1312,24 @@ function Products({ s, band, clear, quickStart }) {
       ]),
       'text/csv',
     )
-  const usePrice = (p) => view({ ...r, plan: { ...r.plan, price: String(p.price) } }, 3)
+  const usePrice = (p) =>
+    view(
+      {
+        ...r,
+        priced: [p.brand, p.title, p.asin].filter(Boolean).join(' · '),
+        plan: { ...r.plan, price: String(p.price) },
+      },
+      3,
+    )
   return (
     <div className="stack">
       <div className="filters">
         <input placeholder="筛选品牌、ASIN 或品名" value={key} onChange={(e) => K(e.target.value)} />
         <select aria-label="竞品排序" value={order} onChange={(e) => O(e.target.value)}>
           {Object.entries({
-            sales: '月销从高到低',
+            ...(s.salesCount ? { sales: '月销从高到低' } : {}),
             price: '价格从低到高',
-            reviews: seller ? '评分人数从少到多' : '评论从少到多',
+            ...(s.reviewCount ? { reviews: seller ? '评分人数从少到多' : '评论从少到多' } : {}),
             rating: '评分从高到低',
           }).map(([k, v]) => (
             <option key={k} value={k}>
@@ -1325,7 +1337,7 @@ function Products({ s, band, clear, quickStart }) {
             </option>
           ))}
         </select>
-        {!seller && (
+        {!seller && !!s.salesCount && !!s.reviewCount && (
           <button className={quick ? 'soft' : 'outline'} aria-pressed={quick} onClick={() => U(!quick)}>
             <Filter />
             低评高销
@@ -1348,6 +1360,7 @@ function Products({ s, band, clear, quickStart }) {
           <X />
         </button>
       )}
+      {hasHints && <small>近 30 天购买提示按来源原样展示，属于区间或门槛，不参与销量合计。</small>}
       {quick && <small>评论数不足 100 条，且月销量大于零、不低于本组中位数 {f(s.medianSales)}。</small>}
       {rows.length ? (
         <>
@@ -1355,7 +1368,14 @@ function Products({ s, band, clear, quickStart }) {
             <table>
               <thead>
                 <tr>
-                  {['商品 / ASIN', '价格', salesLabel, '评分', reviewLabel, '进一步看'].map((m) => (
+                  {[
+                    '商品 / ASIN',
+                    '价格',
+                    hintsOnly ? '近30天购买提示' : salesLabel,
+                    '评分',
+                    ...(s.reviewCount ? [reviewLabel] : []),
+                    '进一步看',
+                  ].map((m) => (
                     <th key={m}>{m}</th>
                   ))}
                 </tr>
@@ -1375,9 +1395,12 @@ function Products({ s, band, clear, quickStart }) {
                       )}
                     </td>
                     <td>{money(p.price, r.site)}</td>
-                    <td>{f(p.sales)}</td>
+                    <td>
+                      {hintsOnly ? p.purchaseHint || '—' : f(p.sales)}
+                      {!hintsOnly && p.purchaseHint && <small> · 购买提示 {p.purchaseHint}</small>}
+                    </td>
                     <td>{f(p.rating)}</td>
-                    <td>{f(p.reviews)}</td>
+                    {!!s.reviewCount && <td>{f(p.reviews)}</td>}
                     <td>
                       <div className="buttons">
                         {p.price > 0 && (

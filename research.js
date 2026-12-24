@@ -17,6 +17,8 @@ const labels = {
     'title producttitle name productname 标题 品名 商品名称 商品名 商品标题 产品名称 产品名 产品标题 产品',
   brand: 'brand brandname 品牌 品牌名 品牌名称',
   url: 'url link producturl listingurl detailurl amazonurl 商品页 产品链接 商品链接 链接 商品网址 详情页',
+  purchaseHint: 'purchasehint 购买提示 近30天购买提示',
+  period: 'period 销量周期',
   sales:
     'sales monthlysales monthlysalesvolume salessum30 monthlyunits monthlyunitssold sales30d sales30days units30d last30dayssales monthlysold 父体预估月销 月销量 月销 月销件数 月销售量 预估月销量 月销量估计 月销量估算 近30天销量 近30日销量 最近30天销量 30天销量 月销量预估',
   price:
@@ -317,7 +319,8 @@ export function parseResearch(text) {
   const metadata = { ...fields(report.metadata), ...fields(report) }
   const siteSet = new Set()
   const currencies = new Set()
-  const sources = new Set()
+  const sources = new Set(),
+    periods = new Set()
   const dates = new Set(),
     checks = new Set()
   const queries = new Set()
@@ -331,6 +334,7 @@ export function parseResearch(text) {
     terms = new Map(),
     issues = new Map()
   function collect(row) {
+    if (/^(?:近30天|[12]\d{3}-(?:0[1-9]|1[0-2]))$/.test(clean(row.period))) periods.add(clean(row.period))
     for (const val of [row.currency, row.price]) {
       const code = currency(val)
       if (code) currencies.add(code)
@@ -408,6 +412,9 @@ export function parseResearch(text) {
       brand,
       price: num(row, 'price'),
       sales: num(row, 'sales'),
+      ...(/^(?:<[1-9]\d{0,8}|[1-9]\d{0,7}(?:\.\d{1,2})?[kK]?\+)$/.test(clean(row.purchaseHint))
+        ? { purchaseHint: clean(row.purchaseHint) }
+        : {}),
       rating: num(row, 'rating'),
       reviews: num(row, 'reviews'),
       url: link.url ?? '',
@@ -559,6 +566,7 @@ export function parseResearch(text) {
   return {
     query,
     site,
+    ...(periods.size === 1 ? { period: [...periods][0] } : {}),
     source: [...sources].slice(0, 6).join(' · '),
     ...(checks.size === 1 ? { queriedAt: [...checks][0] } : {}),
     date: dates.size === 1 ? [...dates][0] : '',

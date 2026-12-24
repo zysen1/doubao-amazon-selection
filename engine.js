@@ -296,6 +296,7 @@ export function promptFor(r, action, provider, extra = '', filename = '') {
                   brand: '',
                   price: null,
                   sales: null,
+                  purchaseHint: '',
                   rating: null,
                   reviews: null,
                   url: '',
@@ -309,7 +310,7 @@ export function promptFor(r, action, provider, extra = '', filename = '') {
             (lookup
               ? 'sales 只填卖家精灵实际返回的父体预估月销量，reviews 填评分人数。'
               : '无法打开原页的摘要只列为线索，不用其他平台价格。') +
-            'date 为数据源统计日 YYYY-MM-DD，未知留空。queriedAt 为本次实际查询的 ISO 时间，未知留空。sales 只填月销量件数，volume 只填月搜索量，数字缺失用 null，没有整组证据就用空数组。不要把“过去一个月购买数下限”填成月销，不要在 JSON 放引用标记。'
+            'date 为数据源统计日 YYYY-MM-DD，未知留空。queriedAt 为本次实际查询的 ISO 时间，未知留空。sales 只填月销量件数，volume 只填月搜索量，数字缺失用 null，没有整组证据就用空数组。不要把“过去一个月购买数下限”填成月销。purchaseHint 只保留来源明确显示的近月购买提示，例如 100+、1K+，未知留空，不从未显示推算，不要在 JSON 放引用标记。'
   const out =
     '亚马逊' +
     sites[r.site][0] +
@@ -497,6 +498,7 @@ export function report(r) {
           money(p.price, r.site) +
           (sellerData(r) ? ' · 父体预估月销 ' : ' · 月销 ') +
           f(p.sales) +
+          (p.purchaseHint ? ' · 近30天购买提示 ' + p.purchaseHint : '') +
           ' · 评分 ' +
           f(p.rating) +
           (sellerData(r) ? ' · 评分人数 ' : ' · 评论 ') +
