@@ -1,6 +1,5 @@
 import React, { useState as state, useEffect, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
-import { version } from './package.json'
 import {
   Search,
   ArrowRight,
@@ -414,7 +413,7 @@ function Home({ q, Q }) {
       const filename = 'selection-' + crypto.randomUUID() + '.json'
       const { message, context } = publicBrief(x)
       const receipt = canImport
-        ? await send(promptFor(x, action, 'free', '', filename, true))
+        ? await send(promptFor(x, action, 'free', '', filename))
         : await send(message, false, context)
       const submitted = receipt?.status === 'submitted'
       const note = submitted
@@ -592,7 +591,7 @@ function Home({ q, Q }) {
             : linked === 'copy'
               ? '当前请复制任务到会话'
               : linked === 'ready'
-                ? '已连接豆包工作 · ' + version
+                ? '已连接豆包工作'
                 : '正在连接豆包工作'}
         </small>
       </footer>
@@ -2403,7 +2402,7 @@ function Pending() {
         <p>保持页面打开，生成后自动载入。</p>
       ) : (
         r.request.quick && (
-          <p>点任务小窗看进度，或稍后从「最近」回来。先看最多 3 款，想深入可以追问「哪款适合小批量试卖？」</p>
+          <p>可以在原会话继续问「哪款适合小批量试卖？」也可以点上方「算利润」，用自己的报价试算。</p>
         )
       )}
       {r.request.provider === 'xydc' && <p>如果还没连接西柚洞察，回到首页点「豆包查竞品」即可查公开资料。</p>}

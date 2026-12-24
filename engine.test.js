@@ -362,14 +362,6 @@ test('Public lookup only uses site and a clean product or term, and no file in c
   const { message, context } = publicBrief({ ...r, memo: 'my private quote', plan: { cost: 35 } })
   assert.match(message, /不调用计费/)
   assert.match(context, /近30天购买提示/)
-  const automatic = promptFor(record(r), 'rivals', 'free', '', 'selection-abc.json', true)
-  for (const brief of [message, automatic]) {
-    assert.match(brief, /只搜一轮/)
-    assert.match(brief, /最多打开 3 个公开页/)
-    assert.match(brief, /不重试/)
-    assert.doesNotMatch(brief, /3 至 6 款|2 到 4 款|3 至 5 款/)
-  }
-  assert.doesNotMatch(promptFor(record(r), 'rivals', 'free'), /只搜一轮/)
   assert.doesNotMatch(message + context, /unrelated|my private quote|JSON|selection-/)
 })
 test('Explicit Xiyou requests scope tool choice and keep purchase hints separate from sales', () => {
