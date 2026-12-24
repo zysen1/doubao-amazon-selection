@@ -246,7 +246,7 @@ def edition(base_files, provider="personal"):
     if service:
         intro += "企业自建版可在授权后直接查询 " + service["name"] + "。"
     display = {
-        "displayName": {"zh": label, "en": "Amazon Research" + (" · " + service["en"] if service else "")},
+        "displayName": {"zh": label, "en": "Amazon Rivals 1.2" + (" · " + service["en"] if service else "")},
         "displayDescription": {"zh": intro},
         "icon": "./" + ICON,
     }
