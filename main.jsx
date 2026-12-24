@@ -60,6 +60,8 @@ import {
   currencyPlan,
   verdict,
   promptFor,
+  publicBrief,
+  openDataPage,
   sellerData,
   totals,
   toCSV,
@@ -70,7 +72,7 @@ import {
 } from './engine'
 import { shops, queryShop } from './shops'
 import { querySellerSprite } from './sellersprite'
-import { readReport, canReadReport } from './artifacts'
+import { readReport, canReadReport, supportsReport } from './artifacts'
 import { intake, completeStudy } from './intake'
 import { querySorftime } from './connector'
 import { host, send, save, openLink, embedded, copy, enterprise, sellerEdition, openStudy } from './host'
@@ -162,7 +164,7 @@ function App() {
   useEffect(() => {
     if (embedded)
       host()
-        .then((h) => H(h?.caps?.message ? 'ready' : 'copy'))
+        .then((h) => H(h?.app ? 'ready' : 'copy'))
         .catch(() => H('copy'))
   }, [])
   const close = () => M(null)
@@ -379,41 +381,136 @@ function App() {
   )
 }
 function Home({ q, Q }) {
-  const { list, site, S, imp, run, live, view, M, linked, nav } = useDesk()
+  const { list, site, S, imp, run, live, view, M, linked, nav, tip, goUrl } = useDesk()
+  const [sending, Busy] = state(false),
+    [failure, ErrorText] = state(''),
+    submitting = useRef(false),
+    search = useRef()
+  let parsed
+  try {
+    parsed = target(q, site)
+  } catch {}
+  const xyPage = parsed && openDataPage(parsed)
+  const more = () => run(q.trim() || '输入商品', undefined, { editable: !q.trim() })
+  async function quick(event) {
+    event.preventDefault()
+    if (submitting.current) return
+    if (!q.trim()) {
+      search.current?.focus()
+      ErrorText('输入想卖的商品，例如「旅行收纳袋」，或点下方「还没想好卖什么」。')
+      return
+    }
+    if (!parsed) return more()
+    if (!embedded || linked === 'copy') return more()
+    submitting.current = true
+    Busy(true)
+    ErrorText('')
+    try {
+      const x = record(parsed),
+        action = x.asin ? 'rivals' : 'market'
+      const h = await host()
+      const canImport = !!h?.caps?.message && supportsReport(h)
+      const filename = 'selection-' + crypto.randomUUID() + '.json'
+      const { message, context } = publicBrief(x)
+      const receipt = canImport
+        ? await send(promptFor(x, action, 'free', '', filename))
+        : await send(message, false, context)
+      const submitted = receipt?.status === 'submitted'
+      const note = submitted
+        ? '已发送，直接在豆包会话里看对比表。'
+        : receipt?.status === 'drafted'
+          ? '请在豆包会话确认发送。'
+          : '请先查看豆包最近对话，避免重复发送。'
+      view({
+        ...x,
+        note,
+        phase: canImport ? '待回填' : submitted ? '会话调研' : '待确认',
+        request: {
+          action,
+          filename,
+          provider: 'free',
+          conversationId: receipt?.conversationId || '',
+          submitted,
+          quick: true,
+          canImport,
+        },
+      })
+    } catch (e) {
+      ErrorText(e.message)
+    } finally {
+      submitting.current = false
+      Busy(false)
+    }
+  }
   return (
     <main>
       <section className="hero">
         <h1>
           这个产品<span>值得做吗？</span>
         </h1>
-        <form
-          className="search"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (q.trim()) run(q)
-            else run(null, 'find')
-          }}
-        >
-          <Site value={site} change={S} />
+        <p className="fastNote">豆包查公开资料，直接对比同款、价格和购买提示。无需开通数据插件。</p>
+        <form className="search" onSubmit={quick} aria-busy={sending}>
+          <Site
+            value={site}
+            disabled={sending}
+            change={(v) => {
+              S(v)
+              ErrorText('')
+            }}
+          />
           <input
+            ref={search}
+            disabled={sending}
             aria-label="选品搜索"
             autoComplete="off"
             maxLength={2000}
             placeholder="输入品名、ASIN 或亚马逊商品链接"
             value={q}
-            onChange={(e) => Q(e.target.value)}
+            onChange={(e) => {
+              Q(e.target.value)
+              ErrorText('')
+            }}
           />
           {q && (
-            <button type="button" aria-label="清空搜索" onClick={() => Q('')}>
+            <button
+              type="button"
+              aria-label="清空搜索"
+              disabled={sending}
+              onClick={() => {
+                Q('')
+                ErrorText('')
+                search.current?.focus()
+              }}
+            >
               <X />
             </button>
           )}
-          <button className="primary launch">
+          <button disabled={sending} className="primary launch">
             <Search />
-            开始调研
+            {sending ? '查询中…' : '豆包查竞品'}
           </button>
         </form>
-        <div className="shortcuts">
+        {failure && (
+          <p className="fastError" role="alert">
+            {failure}
+          </p>
+        )}
+        {parsed && (
+          <div className="quickLinks">
+            {parsed.site !== site && <span>已按链接切到{siteName(parsed.site)}</span>}
+            <button className="link" disabled={sending} onClick={() => goUrl(amazonPage(parsed))}>
+              Amazon 原页
+              <ArrowUpRight />
+            </button>
+            {xyPage && (
+              <button className="link" disabled={sending} onClick={() => goUrl(xyPage)}>
+                西柚公开页
+                <ArrowUpRight />
+              </button>
+            )}
+          </div>
+        )}
+        <div className="shortcuts" inert={sending ? true : undefined}>
           <button onClick={() => run(null, 'find')}>
             <Lightbulb />
             还没想好卖什么
@@ -429,11 +526,9 @@ function Home({ q, Q }) {
             导入竞品表
           </button>
           <em />
-          <button
-            onClick={() => run(q.trim() || '输入商品', undefined, { sellerStart: true, editable: !q.trim() })}
-          >
-            <Database />
-            卖家精灵查销量
+          <button onClick={more} title="补充选品条件，或选择西柚洞察、卖家精灵等数据源">
+            <SlidersHorizontal />
+            更多选项
           </button>
         </div>
       </section>
@@ -492,7 +587,7 @@ function Home({ q, Q }) {
         </button>
         <small>
           {linked === 'preview'
-            ? '浏览器预览 · 豆包任务可复制'
+            ? '浏览器预览 · 安装到豆包后可直接调研'
             : linked === 'copy'
               ? '当前请复制任务到会话'
               : linked === 'ready'
@@ -510,9 +605,22 @@ function Help() {
     <Panel title="调研数据从哪里来？" close={close}>
       <div className="body stack">
         <p>
-          首页搜索查
-          Amazon。下方卡片直接查询所选品牌店的在售商品，独立站标价仅供参考。需要销量、关键词和差评时，再选一个已授权的服务。插件是否可用以豆包会话为准。
+          直接输入品名即可。首页只让豆包查公开资料，不需要第三方账号。购买提示反映大致人数，不能当作精确销量。品牌卡片查的是官网价格。
         </p>
+        <p>想查更多数据，选「更多选项」。已有亚马逊专业卖家账号也可以用官方商机探测器看细分需求。</p>
+        <button
+          className="resource"
+          onClick={() =>
+            openLink('https://sell.amazon.com/tools/product-opportunity-explorer').catch((e) => E(e.message))
+          }
+        >
+          <div>
+            <b>亚马逊商机探测器</b>
+            <small>在卖家平台查看细分市场、搜索词和退货原因</small>
+          </div>
+          <ExternalLink />
+        </button>
+        <p>可选技能与数据服务</p>
         {Object.entries(shop).map(([id, url], i) => (
           <button className="resource" key={id} onClick={() => openLink(url).catch((e) => E(e.message))}>
             <div>
@@ -521,6 +629,7 @@ function Help() {
                 {
                   [
                     '按首批预算和已有货源找方向',
+                    '公测有免费额度，需添加连接器并登录授权',
                     '看亚马逊竞品、流量词和差评',
                     '用 TikTok Shop 数据验证亚马逊商品',
                     '导入历史报表，或使用已授权的 MCP 服务',
@@ -541,7 +650,7 @@ function Help() {
     </Panel>
   )
 }
-function Task({ x: initial, action, extraText = '', sellerStart = false, editable = false }) {
+function Task({ x: initial, action: initialAction, extraText = '', editable = false }) {
   const [input, Input] = state(editable ? '' : initial.query)
   let x = initial,
     inputError = ''
@@ -551,20 +660,11 @@ function Task({ x: initial, action, extraText = '', sellerStart = false, editabl
     } catch (e) {
       inputError = e.message
     }
+  const action = editable && x.asin ? 'rivals' : initialAction
   const [filename] = state(() => 'selection-' + crypto.randomUUID() + '.json')
   const { close, view, linked, imp } = useDesk()
   const [done, Done] = state(false),
-    [svc, V] = state(
-      sellerStart
-        ? sellerEdition
-          ? 'sellerDirect'
-          : 'seller'
-        : action === 'find'
-          ? 'skill'
-          : action === 'sample'
-            ? 'local'
-            : 'free',
-    ),
+    [svc, V] = state(action === 'find' ? 'skill' : action === 'sample' ? 'local' : 'free'),
     [busy, B] = state(false),
     [extra, E] = state(extraText),
     [status, Z] = state(''),
@@ -663,7 +763,7 @@ function Task({ x: initial, action, extraText = '', sellerStart = false, editabl
               查哪个商品？
               <input
                 autoFocus
-                aria-label="卖家精灵商品"
+                aria-label="商品名称或链接"
                 placeholder="输入品名、ASIN 或 Amazon 链接"
                 maxLength={2000}
                 value={input}
@@ -711,6 +811,9 @@ function Task({ x: initial, action, extraText = '', sellerStart = false, editabl
               <option value="free">豆包联网搜索 · 查公开原页</option>
               {!photo && !direction && action !== 'sourcing' && (
                 <>
+                  {['market', 'rivals'].includes(action) && (
+                    <option value="xydc">西柚洞察 · 公测有免费额度，需连接</option>
+                  )}
                   <option value="seller">卖家精灵 · 预估月销与竞品</option>
                   <option value="fusion">卖家精灵融合版 · 跨平台对照</option>
                   <option value="sorftime">Sorftime · 需先连接</option>
@@ -734,13 +837,15 @@ function Task({ x: initial, action, extraText = '', sellerStart = false, editabl
                   ? '本次只查该 ASIN。查同类请用当地品类词。'
                   : '按当地语言关键词查询一页，直接载入竞品。'
                 : '只提交站点和查询词，直接读取商品。'
-              : svc === 'seller'
-                ? '请先连接橙色 S「卖家精灵」。本次最多查询两次，父体销量为估算。'
-                : '只查已连接的市场数据，最多 2 次查询。'}
+              : svc === 'xydc'
+                ? '首次添加西柚洞察连接器并登录授权。按需查询一至两次，购买提示不代表实际订单。'
+                : svc === 'seller'
+                  ? '请先连接橙色 S「卖家精灵」。本次最多查询两次，父体销量为估算。'
+                  : '只查已连接的市场数据，最多 2 次查询。'}
             可能消耗服务额度。
             {shop[svc] && (
               <button className="link" onClick={() => openLink(shop[svc]).catch((e) => Z(e.message))}>
-                查看服务
+                {svc === 'xydc' ? '查看豆包接入教程' : '查看服务'}
                 <ArrowUpRight />
               </button>
             )}
@@ -1116,7 +1221,9 @@ function Overview({ s, switchTab }) {
   const { r, run } = useDesk(),
     bars = bins(r.products),
     seller = sellerData(r),
-    bs = seller ? [] : brands(r.products),
+    publicData = !seller && !s.salesCount && s.count > 0,
+    hints = r.products.filter((p) => p.purchaseHint).length,
+    bs = seller || publicData ? [] : brands(r.products),
     max = Math.max(...bars.map((b) => b.count))
   return (
     <div className="stack">
@@ -1142,28 +1249,40 @@ function Overview({ s, switchTab }) {
       <div className="stats">
         {[
           ['售价中位数', money(s.medianPrice, r.site), s.priceCount + ' 款有价格'],
-          ...(seller
+          ...(publicData
             ? [
-                ['有销量的商品', s.salesCount + ' / ' + s.count, '父体预估值，不累加'],
-                ['销量周期', r.period || '待核实', '以卖家精灵返回为准'],
+                [
+                  '价格区间',
+                  s.priceCount ? money(s.minPrice, r.site) + ' – ' + money(s.maxPrice, r.site) : '—',
+                  '按当前样本',
+                ],
+                ['有购买提示', hints + ' / ' + s.count, '近 30 天公开提示'],
+                ['覆盖品牌', f(s.brandCount), s.asinCount + ' 款可核对 ASIN'],
               ]
             : [
-                ['样本月销合计', f(s.totalSales), s.salesCount + ' / ' + s.count + ' 款有销量'],
-                ['前三款销量占比', pct(s.top3Share), '按有销量的样本'],
+                ...(seller
+                  ? [
+                      ['有销量的商品', s.salesCount + ' / ' + s.count, '父体预估值，不累加'],
+                      ['销量周期', r.period || '待核实', '以卖家精灵返回为准'],
+                    ]
+                  : [
+                      ['样本月销合计', f(s.totalSales), s.salesCount + ' / ' + s.count + ' 款有销量'],
+                      ['前三款销量占比', pct(s.top3Share), '按有销量的样本'],
+                    ]),
+                [
+                  seller ? '评分人数中位数' : '评论数中位数',
+                  f(s.medianReviews),
+                  seller
+                    ? '评分人数不等于评论数'
+                    : s.reviewCount
+                      ? s.lowReviewCount + ' 款不足 100 条'
+                      : '缺少评论数',
+                ],
               ]),
-          [
-            seller ? '评分人数中位数' : '评论数中位数',
-            f(s.medianReviews),
-            seller
-              ? '评分人数不等于评论数'
-              : s.reviewCount
-                ? s.lowReviewCount + ' 款不足 100 条'
-                : '缺少评论数',
-          ],
         ].map(([k, v, d]) => (
           <div key={k}>
             <p>{k}</p>
-            <strong>{v}</strong>
+            <strong className={k === '价格区间' ? 'spread' : ''}>{v}</strong>
             <small>{d}</small>
           </div>
         ))}
@@ -1190,7 +1309,20 @@ function Overview({ s, switchTab }) {
           )}
           <small>点击价格带看竞品，区间含左端，不含右端。</small>
         </section>
-        {seller ? (
+        {publicData ? (
+          <section className="paper stack">
+            <h3>该先看哪一款？</h3>
+            <p>
+              {hints
+                ? '先看有近期购买提示的同规格商品，再比较价格。不同规格可能共用购买提示，不能相加。'
+                : '先确认规格和件数，再挑接近目标价的商品试算。没有购买提示，无法推断是否有人购买。'}
+            </p>
+            <button className="link" onClick={() => switchTab(1)}>
+              看 {s.count} 款竞品
+              <ChevronRight />
+            </button>
+          </section>
+        ) : seller ? (
           <section className="paper stack">
             <h3>销量怎么读？</h3>
             <p>
@@ -1248,6 +1380,7 @@ function bandLabel(b) {
 }
 function Products({ s, band, clear, quickStart }) {
   const { r, goUrl, run, write, view, imp } = useDesk()
+  const showRatings = !sellerData(r) && r.products.some((p) => p.ratingCount != null)
   const hasHints = r.products.some((p) => p.purchaseHint),
     hintsOnly = hasHints && !s.salesCount
   const seller = sellerData(r),
@@ -1287,6 +1420,7 @@ function Products({ s, band, clear, quickStart }) {
           '近30天购买提示',
           '评分',
           reviewLabel,
+          ...(showRatings ? ['公开评分人数'] : []),
           '商品链接',
           '来源',
           '统计日',
@@ -1303,6 +1437,7 @@ function Products({ s, band, clear, quickStart }) {
           p.purchaseHint,
           p.rating,
           p.reviews,
+          ...(showRatings ? [p.ratingCount] : []),
           p.asin ? link(r.site, p.asin) : p.url,
           r.source,
           r.date,
@@ -1373,6 +1508,7 @@ function Products({ s, band, clear, quickStart }) {
                     '价格',
                     hintsOnly ? '近30天购买提示' : salesLabel,
                     '评分',
+                    ...(showRatings ? ['评分人数'] : []),
                     ...(s.reviewCount ? [reviewLabel] : []),
                     '进一步看',
                   ].map((m) => (
@@ -1400,6 +1536,7 @@ function Products({ s, band, clear, quickStart }) {
                       {!hintsOnly && p.purchaseHint && <small> · 购买提示 {p.purchaseHint}</small>}
                     </td>
                     <td>{f(p.rating)}</td>
+                    {showRatings && <td>{f(p.ratingCount)}</td>}
                     {!!s.reviewCount && <td>{f(p.reviews)}</td>}
                     <td>
                       <div className="buttons">
@@ -2103,14 +2240,17 @@ function Offers() {
   )
 }
 
+const amazonPage = (x) =>
+  x.asin
+    ? link(x.site, x.asin)
+    : 'https://www.amazon.' + sites[x.site][1] + '/s?k=' + encodeURIComponent(x.query)
 function AmazonCheck({ x }) {
   const { view } = useDesk()
   const [url, Url] = state(x.asin || ''),
     [price, Price] = state(''),
     [error, Err] = state('')
-  const page = x.asin
-    ? link(x.site, x.asin)
-    : 'https://www.amazon.' + sites[x.site][1] + '/s?k=' + encodeURIComponent(x.query)
+  const page = amazonPage(x),
+    xyPage = openDataPage(x)
   function note() {
     try {
       const { site, asin } = target(url, x.site)
@@ -2143,6 +2283,12 @@ function AmazonCheck({ x }) {
         {x.asin ? '打开 Amazon 商品页' : '去 Amazon 搜同款'}
         <ExternalLink />
       </button>
+      {xyPage && (
+        <button className="link" onClick={() => openLink(xyPage).catch((e) => Err(e.message))}>
+          西柚公开页
+          <ExternalLink />
+        </button>
+      )}
       <details>
         <summary>手动记下价格</summary>
         <div className="stack">
@@ -2198,7 +2344,7 @@ function Pending() {
     tip(strict ? '已读入本次报告，请核对来源和时间' : '已导入报告')
   }
   useEffect(() => {
-    if (!submitted || !conversationId) return
+    if (!submitted || !conversationId || (r.request.quick && !r.request.canImport)) return
     const controller = new AbortController(),
       signal = controller.signal
     let timer,
@@ -2248,13 +2394,18 @@ function Pending() {
       }}
     >
       <MessageSquareText />
-      <h2>{watching ? '正在等豆包的调研报告' : '先在豆包会话看结果'}</h2>
+      <h2>
+        {watching ? '正在等豆包的调研报告' : r.request.quick ? '去豆包看竞品对比' : '先在豆包会话看结果'}
+      </h2>
       <p>{r.note}</p>
-      <p>
-        {watching
-          ? '保持页面打开，生成后自动载入。'
-          : '如需对比或算利润，把豆包生成的 JSON 报告拖到这里，或选择文件。'}
-      </p>
+      {watching ? (
+        <p>保持页面打开，生成后自动载入。</p>
+      ) : (
+        r.request.quick && (
+          <p>可以在原会话继续问「哪款适合小批量试卖？」也可以点上方「算利润」，用自己的报价试算。</p>
+        )
+      )}
+      {r.request.provider === 'xydc' && <p>如果还没连接西柚洞察，回到首页点「豆包查竞品」即可查公开资料。</p>}
       {r.request.provider === 'seller' && (
         <p>若提示未连接，请在豆包「插件」里连接橙色 S 的「卖家精灵」，再回到会话继续。</p>
       )}
@@ -2278,14 +2429,37 @@ function Pending() {
             <ArrowUpRight />
           </button>
         )}
-        <button className={conversationId ? 'outline' : 'primary'} onClick={() => input.current.click()}>
-          <Upload />
-          导入报告文件
-        </button>
-        <button className="link" onClick={() => imp(r)}>
-          已有竞品表
-        </button>
+        {['market', 'rivals'].includes(r.request.action) && (
+          <>
+            <button className="outline" onClick={() => openLink(amazonPage(r)).catch((e) => tip(e.message))}>
+              Amazon 原页
+              <ArrowUpRight />
+            </button>
+            {openDataPage(r) && (
+              <button
+                className="outline"
+                onClick={() => openLink(openDataPage(r)).catch((e) => tip(e.message))}
+              >
+                西柚公开页
+                <ArrowUpRight />
+              </button>
+            )}
+          </>
+        )}
       </div>
+      <details className="reportTools">
+        <summary>使用报告文件</summary>
+        <p>有文件时，可以直接拖到这里，或选一份报告继续分析。</p>
+        <div className="buttons">
+          <button className="outline" onClick={() => input.current.click()}>
+            <Upload />
+            导入报告文件
+          </button>
+          <button className="link" onClick={() => imp(r)}>
+            已有竞品表
+          </button>
+        </div>
+      </details>
       {message && (
         <p role="alert">
           {message}

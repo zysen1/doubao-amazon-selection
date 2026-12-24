@@ -17,6 +17,8 @@ import {
   tasks,
   services,
   promptFor,
+  publicBrief,
+  openDataPage,
   parseInput,
   toCSV,
   report,
@@ -345,4 +347,30 @@ test('Pasted conversation with bare JSON and a removed code fence can still popu
   assert.equal(ideas[0].query, '旅行收纳袋')
   for (const value of ['{"api_key":"mock"}', 'access_token=mock'])
     assert.throws(() => checkText(value), /密钥/)
+})
+
+test('Public lookup only uses site and a clean product or term, and no file in chat-only mode', () => {
+  const r = target('https://www.amazon.com/dp/B0TEST9876?tag=unrelated')
+  assert.equal(openDataPage(r), 'https://www.xydc.com/opendata/asin-research/US/B0TEST9876')
+  assert.equal(
+    openDataPage(target('Desk Lamp', 'UK')),
+    'https://www.xydc.com/opendata/search-term-analysis/UK/desk%20lamp',
+  )
+  assert.equal(openDataPage({ query: '../upload', site: 'US' }), '')
+  assert.equal(openDataPage(target('旅行收纳包', 'US')), '')
+  assert.equal(openDataPage({ query: 'desk', site: 'XX' }), '')
+  const { message, context } = publicBrief({ ...r, memo: 'my private quote', plan: { cost: 35 } })
+  assert.match(message, /不调用计费/)
+  assert.match(context, /近30天购买提示/)
+  assert.doesNotMatch(message + context, /unrelated|my private quote|JSON|selection-/)
+})
+test('Explicit Xiyou requests scope tool choice and keep purchase hints separate from sales', () => {
+  for (const q of ['desk lamp', 'B0TEST9876']) {
+    const x = record(target(q))
+    const prompt = promptFor(x, x.asin ? 'rivals' : 'market', 'xydc')
+    assert.match(prompt, /西柚洞察/)
+    assert.match(prompt, x.asin ? /get_asin_info/ : /get_keyword_asin_analysis/)
+    assert.match(prompt, /sales 必须为 null/)
+    assert.match(prompt, /ratingCount/)
+  }
 })

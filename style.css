@@ -1452,3 +1452,72 @@ dialog .inputline {
 .checkAmazon .link {
   padding: 0;
 }
+
+.hero h1,
+.embedded .hero h1 {
+  margin-bottom: 8px;
+}
+.fastNote {
+  margin: 0 auto 22px;
+  color: var(--mute);
+  font-size: 14px;
+  line-height: 1.65;
+  text-wrap: balance;
+}
+.fastError {
+  color: var(--warn);
+  margin: 10px auto 0;
+}
+.quickLinks {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  margin-top: 8px;
+  color: var(--mute);
+}
+.quickLinks .link {
+  font-size: 12px;
+  padding: 2px 4px;
+  min-height: 26px;
+}
+.quickLinks svg {
+  width: 14px;
+  height: 14px;
+}
+.stats .spread {
+  font-size: clamp(15px, 1.4vw, 19px);
+  line-height: 1.55;
+  white-space: normal;
+}
+.reportTools {
+  font-size: 13px;
+  border: 0;
+  background: transparent;
+  text-align: center;
+}
+.reportTools summary {
+  color: var(--mute);
+  cursor: pointer;
+}
+.reportTools .buttons,
+.blank .buttons {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.reportTools p {
+  margin: 12px auto;
+}
+@media (max-width: 620px), (max-height: 690px) {
+  .fastNote {
+    font-size: 13px;
+    margin-bottom: 13px;
+    padding: 0 4px;
+  }
+  .hero h1,
+  .embedded .hero h1 {
+    margin-bottom: 6px;
+  }
+}

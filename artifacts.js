@@ -14,10 +14,15 @@ function context(app) {
 }
 
 export function canReadReport(host, conversationId) {
-  const caps = host?.caps
   return (
     typeof conversationId === 'string' &&
     /^[^\s\x00-\x1f\x7f]{1,512}$/u.test(conversationId) &&
+    supportsReport(host)
+  )
+}
+export function supportsReport(host) {
+  const caps = host?.caps
+  return (
     isObject(caps?.experimental?.['doubao/workbench']?.listArtifacts) &&
     isObject(caps?.serverResources) &&
     typeof host.app?.request === 'function' &&

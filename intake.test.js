@@ -168,6 +168,52 @@ test('an already completed study cannot silently accept another report', () => {
   assert.throws(() => completeStudy(report({ products: [{ ...product, price: 999 }] }), item))
 })
 
+test('Public and Xiyou studies preserve purchase hints and rating counts without inferring reviews or sales', () => {
+  const visible = { asin, url: product.url, ratingCount: 204, purchaseHint: '1K+' }
+  for (const provider of ['xydc', 'free']) {
+    for (const source of ['西柚洞察', 'XYDC', 'https://www.xydc.com/opendata/asin-research/US/' + asin]) {
+      const { item } = completeStudy(report({ source, products: [visible] }), pending(provider))
+      assert.equal(item.source, source)
+      assert.equal(item.products[0].ratingCount, 204)
+      assert.equal(item.products[0].reviews, null)
+      assert.equal(item.products[0].purchaseHint, '1K+')
+      assert.equal(item.products[0].sales, null)
+      assert.equal(totals(item).reviewCount, 0)
+      assert.equal(totals(item).totalSales, null)
+      const saved = intake(json({ format: 'amazon-selection-v1', list: [item] })).archive[0]
+      assert.equal(saved.products[0].ratingCount, 204)
+      assert.equal(saved.products[0].reviews, null)
+    }
+  }
+})
+
+test('Xiyou report completion requires matching source, valid products and no unit estimate', () => {
+  const source = '西柚洞察'
+  const id = { asin, url: product.url }
+  for (const automatic of [true, false]) {
+    const current = pending('xydc', 'rivals')
+    for (const invalid of [
+      { source: 'Amazon.com', products: [{ ...id, price: 15 }] },
+      { source: 'notxydc', products: [{ ...id, price: 15 }] },
+      { source, products: [id] },
+      { source, products: [{ ...id, purchaseHint: 100 }] },
+      { source, products: [{ ...id, url: 'https://www.amazon.de/dp/' + asin, price: 13 }] },
+      { source, products: [], keywords: [{ word: 'tray' }] },
+      { source, products: [{ ...id, price: 10, sales: 0 }] },
+      { source, products: [{ ...id, price: 10, sales: 100, purchaseHint: '100+' }] },
+    ])
+      assert.throws(() => completeStudy(report(invalid), current, automatic))
+    assert.deepEqual(current.products, [])
+    const { item } = completeStudy(
+      report({ source, products: [{ ...id, purchaseHint: '<50' }] }),
+      current,
+      automatic,
+    )
+    assert.equal(item.products[0].purchaseHint, '<50')
+    assert.equal(item.products[0].sales, null)
+  }
+})
+
 test('a fresh study never inherits a prior report’s dates or measurement period', () => {
   const previous = {
     ...pending(),

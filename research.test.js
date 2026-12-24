@@ -306,3 +306,49 @@ test('Public purchase hints stay separate from sales and survive file import', (
   assert.equal(r.period, '近30天')
   assert.equal(parseResearch(JSON.stringify(r)).products[1].purchaseHint, '<50')
 })
+
+test('Public ratings stay distinct from written reviews in JSON, CSV and restored reports', () => {
+  const data = parseResearch({
+    products: [
+      { title: 'A', rating: 4.5, ratingCount: '1,245', reviews: 16 },
+      { title: 'B', ratingCount: 0 },
+      { title: 'C', rating_count: '45+' },
+    ],
+  })
+  const [a, b, c] = data.products
+  assert.equal(a.ratingCount, 1245)
+  assert.equal(a.reviews, 16)
+  assert.equal(b.ratingCount, 0)
+  assert.equal(b.reviews, null)
+  assert.equal(c.ratingCount, undefined)
+  assert.equal(c.reviews, null)
+  assert.equal(summarize(data.products).reviewCount, 1)
+  assert.equal(summarize(data.products).medianReviews, 16)
+  assert.deepEqual(parseResearch(JSON.stringify(data)).products, data.products)
+  const csv = parseResearch('ASIN,公开评分人数,评论数\nB0TEST0001,1800,21')
+  assert.equal(csv.products[0].ratingCount, 1800)
+  assert.equal(csv.products[0].reviews, 21)
+  const seller = parseResearch('ASIN,评分人数,来源\nB0TEST0001,490,卖家精灵')
+  assert.equal(seller.products[0].reviews, 490)
+  assert.equal(seller.products[0].ratingCount, undefined)
+})
+
+test('Purchase hint parsing preserves only explicit bounds, never raw counts or injected text', () => {
+  const raw = [
+    '<50',
+    '> 100',
+    '1K+',
+    '1.5K+ bought in past month',
+    '45',
+    '20.5+',
+    '2+ units',
+    '<script>',
+    null,
+  ]
+  const { products } = parseResearch(raw.map((purchaseHint, i) => ({ title: 'Item ' + i, purchaseHint })))
+  assert.deepEqual(
+    products.map((p) => p.purchaseHint),
+    ['<50', '>100', '1K+', '1.5K+', undefined, undefined, undefined, undefined, undefined],
+  )
+  assert.ok(products.every((p) => p.sales === null))
+})

@@ -53,8 +53,11 @@ export function completeStudy(text, current, automatic = true) {
     throw Error('报告商品与本次调研不符，请检查文件，或从顶部单独导入。')
   if (!d.source) throw Error('报告未标注来源，请在会话核实数据后再导入。')
   const seller = req.provider === 'seller'
+  const xydc = req.provider === 'xydc'
   if (seller && !sellerData(d))
     throw Error('这份结果没有注明卖家精灵来源。请在会话核对插件调用，或单独导入。')
+  if (xydc && !/(?:西柚洞察|\bxydc\b)/i.test(d.source))
+    throw Error('这份报告没有注明西柚洞察来源。请在会话核对实际查询结果。')
   if (d.products.some((p) => !p.asin || !p.url || p.url !== link(d.site, p.asin)))
     throw Error('有商品缺少匹配的 Amazon 链接或 ASIN，请核对后从顶部导入。')
   if (
@@ -64,6 +67,12 @@ export function completeStudy(text, current, automatic = true) {
   )
     throw Error('没有可核对的卖家精灵商品数据，请查看会话中的授权或额度提示。')
   const hasSales = d.products.some((p) => p.sales != null)
+  if (xydc && hasSales) throw Error('西柚洞察的近 30 天购买提示不能填作月销量。请保留来源显示的区间或门槛。')
+  if (
+    xydc &&
+    !d.products.some((p) => p.price != null || p.rating != null || p.ratingCount != null || p.purchaseHint)
+  )
+    throw Error('没有可核对的西柚洞察竞品数据，请在会话中核对查询结果。')
   if (req.provider === 'free' && hasSales)
     throw Error('公开网页不能证明准确月销量。请核对来源，将无法确认的销量留空。')
   if (seller && hasSales && !d.period) d.warnings.push('未提供销量统计周期，请在原始结果核实。')

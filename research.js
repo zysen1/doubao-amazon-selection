@@ -23,8 +23,11 @@ const labels = {
     'sales monthlysales monthlysalesvolume salessum30 monthlyunits monthlyunitssold sales30d sales30days units30d last30dayssales monthlysold 父体预估月销 月销量 月销 月销件数 月销售量 预估月销量 月销量估计 月销量估算 近30天销量 近30日销量 最近30天销量 30天销量 月销量预估',
   price:
     'price currentprice productprice listprice saleprice 售价 价格 单价 现价 产品价格 商品价格 到手价 当前价格',
+  // Existing SellerSprite exports label the legacy reviews field "评分人数".
+  // Keep that CSV compatible, but do not turn public rating counts into written reviews.
   reviews:
-    'reviews reviewcount reviewscount numberofreviews ratings ratingscount ratingcount numberofratings 评分人数 评论数 评论数量 评价数 评价数量 评分数 评分数量 reviews数',
+    'reviews reviewcount reviewscount numberofreviews 评分人数 评论数 评论数量 评价数 评价数量 reviews数',
+  ratingCount: 'ratingcount ratings ratingscount numberofratings 公开评分人数 评分数 评分数量',
   rating: 'rating starrating stars ratingvalue score 平均星级 评分 星级 星数 星级评分 产品评分',
   word: 'word keyword searchterm term 关键词 搜索词 关键字 词',
   volume:
@@ -195,6 +198,14 @@ function metric(value, kind) {
   return Number.isSafeInteger(Math.round(number)) && Math.abs(number - Math.round(number)) < 1e-6
     ? Math.round(number)
     : null
+}
+
+// Keep the displayed bound as a label. It cannot be used as a unit count.
+function purchaseLabel(value) {
+  const label = clean(value)
+    .replace(/\s+bought in (?:the )?past month$/i, '')
+    .replace(/^([<>])\s+/, '$1')
+  return /^(?:[<>][1-9]\d{0,8}|[1-9]\d{0,7}(?:(?:\.\d{1,2})?[kK])?\+)$/.test(label) ? label : ''
 }
 
 // Spreadsheet paste, including quoted commas, doubled quotes and line breaks.
@@ -406,16 +417,17 @@ export function parseResearch(text) {
       /^(?:合计|总计|平均值?|汇总|总和|中位数|total|grand total|average|median)$/i.test(title)
     )
       return false
+    const purchaseHint = purchaseLabel(row.purchaseHint)
+    const ratingCount = num(row, 'ratingCount')
     const item = {
       asin,
       title,
       brand,
       price: num(row, 'price'),
       sales: num(row, 'sales'),
-      ...(/^(?:<[1-9]\d{0,8}|[1-9]\d{0,7}(?:\.\d{1,2})?[kK]?\+)$/.test(clean(row.purchaseHint))
-        ? { purchaseHint: clean(row.purchaseHint) }
-        : {}),
+      ...(purchaseHint ? { purchaseHint } : {}),
       rating: num(row, 'rating'),
+      ...(ratingCount != null ? { ratingCount } : {}),
       reviews: num(row, 'reviews'),
       url: link.url ?? '',
       ...(timestamp(row.updatedAt) ? { updatedAt: timestamp(row.updatedAt) } : {}),

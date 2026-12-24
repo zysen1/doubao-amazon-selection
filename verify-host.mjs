@@ -89,6 +89,7 @@ bridge.fallbackRequestHandler = async req => {
   }
   if(req.method==='doubao/createConversationWithMessage'){
     events.messages.push(req.params)
+    if (variant==='?lost-receipt') throw Error('The host stopped responding after accepting the message')
     return {status:req.params.send===false?'drafted':'submitted'}
   }
   if (req.method !== 'doubao/callServerTool') throw Error('Unexpected host method: '+req.method)
@@ -191,10 +192,48 @@ async function start(mode = '') {
   const task = frame.getByRole('dialog')
   const search = async (query) => {
     await frame.getByLabel('选品搜索').fill(query)
-    await button(frame, '开始调研').click()
+    await button(frame, '更多选项').click()
     await task.waitFor()
   }
-  return { frame, task, site, search }
+  const quick = async (query) => {
+    await frame.getByLabel('选品搜索').fill(query)
+    await button(frame, '豆包查竞品').click()
+    await page.waitForFunction(() => window.log.messages.length > 0)
+  }
+  return { frame, task, site, search, quick }
+}
+
+async function expandReport(frame) {
+  const summary = frame.locator('summary').filter({ hasText: '使用报告文件' })
+  await summary.waitFor()
+  const file = button(frame, '导入报告文件')
+  assert.equal(await file.isVisible(), false)
+  await summary.click()
+  await file.waitFor()
+}
+
+async function assertPublicRequest(label) {
+  const { messages, tools, downloads, links } = await log()
+  assert.equal(messages.length, 1)
+  const [request] = messages
+  assert.equal(request.version, 1)
+  assert.notEqual(request.send, false)
+  assert.equal(request.message.role, 'user')
+  assert.equal(request.message.content.length, 1)
+  const short = request.message.content[0]
+  assert.equal(short.type, 'text')
+  assert.ok(short.text.includes(label))
+  assert.match(short.text, /不调用计费/)
+  const detailed = request.context.content[0]
+  assert.equal(detailed.type, 'text')
+  assert.ok(short.text.length < detailed.text.length)
+  assert.match(detailed.text, /ASIN/)
+  assert.doesNotMatch(
+    short.text + detailed.text,
+    /selection-[a-f\d-]+\.json|painPoints|"products"\s*:|写成可下载/,
+  )
+  assert.deepEqual({ tools, downloads, links }, { tools: [], downloads: [], links: [] })
+  assert.deepEqual(await page.evaluate(() => window.syncLog), { lists: [], reads: [], opens: [] })
 }
 
 async function aboveInput(frame, control) {
@@ -231,19 +270,20 @@ try {
   assert.equal(await site.inputValue(), 'US')
   await site.selectOption('DE')
   assert.equal(await site.inputValue(), 'DE')
-  await aboveInput(frame, button(frame, '开始调研'))
+  await aboveInput(frame, button(frame, '豆包查竞品'))
+  assert.equal(await button(frame, '卖家精灵查销量').count(), 0)
   await search('收纳袋')
   assert.match(await task.innerText(), /德国站/)
   assert.equal(await task.getByRole('combobox').inputValue(), 'free')
   assert.equal(await task.locator('option[value=direct]').count(), 0)
   assert.equal(await task.locator('option[value=sellerDirect]').count(), 0)
-  await task.getByRole('textbox').first().fill('只看轻便款')
+  await task.getByLabel(/补充要求/).fill('只看轻便款')
   const send = button(task, '发送给豆包')
   await send.waitFor()
   await aboveInput(frame, send)
   assert.deepEqual(await log(), { messages: [], downloads: [], links: [], tools: [] })
   await send.click()
-  await button(frame, '导入报告文件').waitFor()
+  await expandReport(frame)
   assert.equal(await button(frame, '粘贴结果').count(), 0)
   assert.equal(await button(frame, '查看豆包调研').count(), 0)
   const sent = await log()
@@ -266,6 +306,7 @@ try {
     assert.ok(content.text.includes(expected), 'Missing prompt text: ' + expected)
   }
   assert.equal(sent.tools.length, 0)
+  assert.match(content.text, /selection-[a-f0-9-]+\.json/)
   await frame.getByLabel('选品笔记').fill('向工厂核对包装尺寸')
   await button(frame, '加入对比').click()
   await frame.getByTitle('保存全部调研和试算').click()
@@ -310,7 +351,7 @@ try {
   const linked = await start('?linked')
   await linked.search('desk lamp')
   await button(linked.task, '发送给豆包').click()
-  await button(linked.frame, '导入报告文件').waitFor()
+  await expandReport(linked.frame)
   await button(linked.frame, '查看豆包调研').click()
   await page.waitForFunction(() => window.syncLog.opens.length === 1)
   assert.deepEqual(await page.evaluate(() => window.syncLog), {
@@ -320,10 +361,33 @@ try {
   })
   assert.equal((await log()).messages.length, 1)
 
+  // Without a readable report, even a message-capable host should use the
+  // short visible task and put the research instructions in first-turn context.
+  const plain = await start('?plain')
+  await button(plain.frame, '豆包查竞品').click()
+  await plain.frame.getByRole('alert').waitFor()
+  assert.equal((await log()).messages.length, 0)
+  await plain.quick('desk lamp')
+  await plain.frame.getByLabel('选品笔记').waitFor()
+  assert.equal(await plain.task.count(), 0)
+  await assertPublicRequest('desk lamp')
+  const detail = (await log()).messages[0].context.content[0].text
+  assert.ok(detail.includes('https://www.xydc.com/opendata/search-term-analysis/US/desk%20lamp'))
+
+  // An error may follow successful submission. Never fall back to ui/message
+  // and submit a second query when the status of the first request is unknown.
+  const lost = await start('?lost-receipt')
+  await lost.quick('travel bag')
+  await lost.frame
+    .getByText(/重复|最近对话|是否收到/)
+    .first()
+    .waitFor()
+  await settle(lost.frame)
+  await assertPublicRequest('travel bag')
+
   const auto = await start('?auto')
-  await auto.search('desk lamp')
-  await button(auto.task, '发送给豆包').click()
-  await page.waitForFunction(() => window.log.messages.length === 1)
+  await auto.quick('desk lamp')
+  assert.equal(await auto.task.count(), 0)
   const prompt = (await log()).messages[0].content[0].text
   const name = prompt.match(/selection-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json/)?.[0]
   assert.ok(name, 'Report request must contain a unique JSON filename')
@@ -342,12 +406,13 @@ try {
 
   const chat = await start('?autoSeller')
   assert.equal(await chat.frame.getByLabel('选品搜索').inputValue(), '')
-  await button(chat.frame, '卖家精灵查销量').click()
-  const sellerInput = chat.task.getByLabel('卖家精灵商品')
+  await button(chat.frame, '更多选项').click()
+  const sellerInput = chat.task.getByLabel('商品名称或链接')
   await sellerInput.waitFor()
   assert.equal(await sellerInput.inputValue(), '')
   assert.equal(await chat.task.locator('option[value=sellerDirect]').count(), 0)
-  assert.equal(await chat.task.getByRole('combobox').inputValue(), 'seller')
+  assert.equal(await chat.task.getByRole('combobox').inputValue(), 'free')
+  await chat.task.getByRole('combobox').selectOption('seller')
   const sendSeller = button(chat.task, '发送给豆包')
   assert.equal(await sendSeller.isDisabled(), true)
   await sellerInput.fill('desk lamp')
@@ -369,10 +434,93 @@ try {
   assert.match(await chat.frame.locator('main').innerText(), /近\s*30\s*天/)
 
   const limited = await start('?limited')
-  await limited.search('手提袋')
-  await button(limited.task, '复制到豆包使用').waitFor()
-  assert.equal(await button(limited.task, '发送给豆包').count(), 0)
   assert.deepEqual(await log(), { messages: [], downloads: [], links: [], tools: [] })
+  await limited.quick('手提袋')
+  await limited.frame.getByLabel('选品笔记').waitFor()
+  assert.equal(await limited.task.count(), 0)
+  await assertPublicRequest('手提袋')
+  assert.equal(await button(limited.frame, '西柚公开页').count(), 0)
+  assert.doesNotMatch((await log()).messages[0].context.content[0].text, /opendata\/search-term-analysis/)
+  await button(limited.frame, '跨境电商选品').click()
+  await limited.search('旅行枕')
+  await button(limited.task, '发送给豆包').click()
+  await expandReport(limited.frame)
+  const noMessage = (await log()).messages
+  assert.equal(noMessage.length, 2)
+  assert.equal(noMessage[1].version, 1)
+  assert.notEqual(noMessage[1].send, false)
+  assert.match(noMessage[1].message.content[0].text, /旅行枕/)
+  assert.deepEqual((await log()).tools, [])
+
+  const publicPage = await start('?xydc')
+  const amazonUrl = 'https://www.amazon.com/dp/B0TEST0002'
+  const openData = 'https://www.xydc.com/opendata/asin-research/US/B0TEST0002'
+  await publicPage.frame.getByLabel('选品搜索').fill(amazonUrl + '?tag=ref')
+  assert.deepEqual(await log(), { messages: [], downloads: [], tools: [], links: [] })
+  await button(publicPage.frame, 'Amazon 原页').click()
+  await page.waitForFunction(() => window.log.links.length === 1)
+  await button(publicPage.frame, '西柚公开页').click()
+  await page.waitForFunction(() => window.log.links.length === 2)
+  assert.deepEqual(await log(), { messages: [], downloads: [], tools: [], links: [amazonUrl, openData] })
+  await button(publicPage.frame, '更多选项').click()
+  await button(publicPage.task, '西柚公开页').click()
+  await page.waitForFunction(() => window.log.links.length === 3)
+  assert.deepEqual(await log(), {
+    messages: [],
+    downloads: [],
+    tools: [],
+    links: [amazonUrl, openData, openData],
+  })
+  await publicPage.task.getByRole('combobox').selectOption('xydc')
+  assert.equal((await log()).messages.length, 0)
+  await button(publicPage.task, '发送给豆包').click()
+  await expandReport(publicPage.frame)
+  const xydc = await log()
+  assert.equal(xydc.messages.length, 1)
+  assert.match(xydc.messages[0].content[0].text, /西柚/)
+  assert.match(xydc.messages[0].content[0].text, /B0TEST0002/)
+  assert.match(xydc.messages[0].content[0].text, /get_asin_orders_last_30_days/)
+  assert.doesNotMatch(xydc.messages[0].content[0].text, /tag=ref/)
+  assert.deepEqual(xydc.tools, [])
+  // The attachment from an opted-in connector is a range, not an exact unit count.
+  const uploaded = {
+    query: 'B0TEST0002',
+    site: 'US',
+    source: '西柚洞察',
+    currency: 'USD',
+    products: [
+      {
+        asin: 'B0TEST0002',
+        url: amazonUrl,
+        price: 42.5,
+        rating: 4.4,
+        ratingCount: 93,
+        reviews: null,
+        purchaseHint: '200+',
+        sales: null,
+      },
+    ],
+  }
+  const chooser = page.waitForEvent('filechooser')
+  await button(publicPage.frame, '导入报告文件').click()
+  await (
+    await chooser
+  ).setFiles({
+    name: 'study.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(uploaded)),
+  })
+  await publicPage.frame.getByText('$42.50', { exact: true }).first().waitFor()
+  await publicPage.frame.getByRole('button', { name: /竞品明细/ }).click()
+  await publicPage.frame.getByRole('columnheader', { name: '近30天购买提示' }).waitFor()
+  await publicPage.frame.getByRole('columnheader', { name: '评分人数' }).waitFor()
+  assert.equal(await publicPage.frame.getByRole('columnheader', { name: /评论数|月销量/ }).count(), 0)
+  const publicRow = publicPage.frame.getByRole('row').filter({ hasText: 'B0TEST0002' })
+  await publicRow.getByText('200+', { exact: true }).waitFor()
+  await publicRow.getByText('93', { exact: true }).waitFor()
+  await button(publicRow, '按此价试算').click()
+  assert.equal(Number(await publicPage.frame.getByLabel('单件售价').inputValue()), 42.5)
+  assert.equal((await log()).messages.length, 1)
 
   const photo = await start('?photo')
   await button(photo.frame, '看图找同款').click()
@@ -468,7 +616,7 @@ try {
   assert.equal((await log()).tools.length, 1)
   assert.deepEqual(failures, [])
   console.log(
-    'PASS dist / MCP handshake / deep link / automatic report import / JSON download / limited host / mocked Sorftime and SellerSprite queries',
+    'PASS dist / MCP handshake / public search / no retries / deep link / automatic report import / JSON download / limited host / mocked XYDC, Sorftime and SellerSprite queries',
   )
 } finally {
   if (failures.length) console.error('Host diagnostics:', failures.slice(0, 5))

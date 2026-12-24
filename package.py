@@ -133,6 +133,7 @@ def manifest(resources=None):
         "appearance": {"themeId": "green"},
         "additionalContext": (
             "为跨境商家判断商品是否值得验证。没方向时从货源和预算出发。先在会话里用中文给结论和下一步，再列可核验的竞品表。"
+            "默认只使用豆包公开搜索，在会话直接给对比表和建议。未指定数据服务时，不使用计费工具。不要要求复制结果。"
             "查市场时取本次能查到的最新数据，附来源、站点、查询时间和统计周期。查询时间不能替代统计日期。"
             "区分商家订单、第三方估算和未知。卖家精灵的预估月销须标明口径，同一父体下的变体不能重复计入销量。"
             "父体关系未核实就只列单款数据，不汇总销量或推算份额。评分人数与文字评论条数分开。品牌官网报价不能代替平台成交价或销量。"
@@ -242,11 +243,11 @@ def edition(base_files, provider="personal"):
     files = base_files.copy()
     service = PROVIDERS[provider] if provider != "personal" else None
     label = NAME + " · " + service["name"] + "企业版" if service else PERSONAL_TITLE
-    intro = "输入商品词、ASIN 或链接，在豆包会话里看亚马逊竞品对比、买家痛点和下一步建议。可试算利润与采购上限。"
+    intro = "输入品名或亚马逊链接，直接让豆包查公开价格和购买提示，无需开通数据插件。也可以算利润、查差评。"
     if service:
         intro += "企业自建版可在授权后直接查询 " + service["name"] + "。"
     display = {
-        "displayName": {"zh": label, "en": "Cross-border Product Research" + (" · " + service["en"] if service else "")},
+        "displayName": {"zh": label, "en": "Cross-border Product Scout" + (" · " + service["en"] if service else "")},
         "displayDescription": {"zh": intro},
         "icon": "./" + ICON,
     }

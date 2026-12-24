@@ -53,36 +53,42 @@ export async function copy(s) {
     t.remove()
   }
 }
-export async function send(s, draft = false) {
+function received(result) {
+  const receipt = result?._meta?.['doubao/message'] || result
+  const status = receipt?.status
+  if (status === 'cancelled' || result?.isError) throw Error('本次任务未发送，已取消。')
+  const id = receipt?.conversationId
+  return { status, conversationId: typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : '' }
+}
+export async function send(s, draft = false, contextText = '') {
   const h = await host()
   if (!h) return copy(s)
-  if (!h.caps.message) throw Error('会话暂不可用，请复制任务到豆包。')
   const message = { role: 'user', content: [{ type: 'text', text: s }] }
-  // A photo task must be a draft, even if a generic host ignores ui/message metadata.
-  if (draft) {
-    try {
-      const res = await h.app.request(
-        {
-          method: 'doubao/createConversationWithMessage',
-          params: { version: 1, send: false, message, context: {} },
-        },
-        ResultSchema,
-        { timeout: 12000 },
-      )
-      if (res.status === 'drafted') return { status: 'drafted' }
-    } catch {}
-    throw Error('请查看豆包新会话。若没出现草稿，请复制任务并附图发送。')
-  }
+  const create = draft || !!contextText || !h.caps.message
   let result
   try {
-    result = await h.app.sendMessage(message)
-  } catch {
-    throw Error('请先检查豆包会话是否收到任务，避免重复提交。')
+    if (create) {
+      result = await h.app.request(
+        {
+          method: 'doubao/createConversationWithMessage',
+          params: {
+            version: 1,
+            send: !draft,
+            message,
+            context: contextText ? { content: [{ type: 'text', text: contextText }] } : {},
+          },
+        },
+        ResultSchema,
+        { timeout: 20000 },
+      )
+    } else result = await h.app.sendMessage(message)
+  } catch (e) {
+    if (e?.code === -32601) throw Error('这个豆包版本不支持新建调研。请用「更多选项」或直接打开公开页。')
+    throw Error('暂时无法确认是否发出，请先查看豆包最近对话，避免重复查询。')
   }
-  const status = result?._meta?.['doubao/message']?.status
-  if (status === 'cancelled' || result?.isError) throw Error('本次任务未发送，可复制任务到会话。')
-  const id = result?._meta?.['doubao/message']?.conversationId
-  return { status, conversationId: typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : '' }
+  const info = received(result)
+  if (draft && info.status !== 'drafted') throw Error('请先检查豆包新会话，确认已添加图片后再发送。')
+  return info
 }
 export async function openStudy(id) {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(id || '')) throw Error('请从最近对话查看本次任务。')
