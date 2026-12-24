@@ -9,6 +9,7 @@ import { build } from 'esbuild'
 
 const dir = dirname(fileURLToPath(import.meta.url))
 const dist = join(dir, 'dist')
+const { version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
 const withNetwork = process.argv.includes('--live')
 const domains = ['https://www.keychron.com', 'https://api.frankfurter.dev']
 const hostOrigin = 'https://merchant-host.test'
@@ -35,7 +36,7 @@ const variant = location.search
 const autoRead = ['?auto','?autoSeller'].includes(variant)
 const caps = {openLinks: {}}
 if (variant !== '?limited') Object.assign(caps, {message:{text:{}},downloadFile:{}})
-if (['?enterprise','?seller'].includes(variant)) caps.experimental = {'doubao/workbench':{serverRouting:true}}
+if (['?enterprise','?seller','?personal'].includes(variant)) caps.experimental = {'doubao/workbench':{serverRouting:true}}
 if (autoRead) {
   caps.experimental = {'doubao/workbench':{listArtifacts:{}}}
   // Routing on the host alone does not grant the personal app its own server.
@@ -101,6 +102,7 @@ bridge.fallbackRequestHandler = async req => {
   }
   if (req.method !== 'doubao/callServerTool') throw Error('Unexpected host method: '+req.method)
   events.tools.push(req.params)
+  if (variant === '?personal') return {content:[],isError:true}
   if (variant==='?seller') {
     return {content:[],structuredContent:{dataMode:'NEAR_30_DAYS',dataMonth:null,
       items:[{asin:'B0TEST1001',title:'Test desk tray',brand:'Mock',currency:'USD',
@@ -511,6 +513,22 @@ try {
   assert.match(noMessage[1].message.content[0].text, /旅行枕/)
   assert.deepEqual((await log()).tools, [])
 
+  // Local bridge only. Unavailable web access must not route to an existing
+  // personal connector of the same vendor, or touch a metered service.
+  const prefix = 'scout' + version.replaceAll('.', '') + '-'
+  const personal = await start('?personal')
+  await personal.quick('旅行收纳袋')
+  assert.deepEqual((await log()).tools, [
+    { server: prefix + 'shelf', name: 'search', arguments: { query: 'packing cubes' } },
+  ])
+  const quotaMock = await start('?personal')
+  assert.deepEqual((await log()).tools, [])
+  await button(quotaMock.frame, '检查西柚连接').click()
+  await page.waitForFunction(() => window.log.tools.length === 1)
+  assert.deepEqual((await log()).tools, [
+    { server: prefix + 'xydc', name: 'get_account_credit_quota', arguments: {} },
+  ])
+  assert.deepEqual((await log()).messages, [])
   const publicPage = await start('?xydc')
   const amazonUrl = 'https://www.amazon.com/dp/B0TEST0002'
   const openData = 'https://www.xydc.com/opendata/asin-research/US/B0TEST0002'

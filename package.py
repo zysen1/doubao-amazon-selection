@@ -288,17 +288,20 @@ def edition(base_files, provider="personal"):
         })
     else:
         # Standard OAuth discovery only. No personal secret or static auth template.
-        display["mcpServers"] = {"xydc": {
-            "displayName": {"zh": "西柚洞察"},
-            "displayDescription": {"zh": "授权后查亚马逊竞品、价格、购买提示和代表款预估销量。"},
-        }}
-        display["mcpServers"]["shelf"] = {
-            "displayName":{"zh":"ParseShelf 美国站公开榜单"},
-            "displayDescription":{"zh":"查美国站公开榜单的商品与 ASIN。月销为模型预估。"},
+        prefix = "scout" + VERSION.replace(".", "") + "-"
+        personal_services = {
+            "xydc": ("西柚洞察", "https://mcp.xydc.com/mcp", "授权后查亚马逊竞品、价格、购买提示和代表款预估销量。"),
+            "shelf": ("ParseShelf", "https://parseshelf.com/mcp", "查美国站公开榜单的商品与 ASIN。月销为模型预估。"),
+        }
+        display["mcpServers"] = {
+            prefix + key: {
+                "displayName": {"zh": title + " · 亚马逊选品 " + VERSION},
+                "displayDescription": {"zh": desc},
+            } for key, (title, _, desc) in personal_services.items()
         }
         files["mcp.json"] = encode({"mcpServers": {
-            "xydc": {"type": "streamable-http", "url": "https://mcp.xydc.com/mcp"},
-            "shelf": {"type": "streamable-http", "url":"https://parseshelf.com/mcp"},
+            prefix + key: {"type": "streamable-http", "url": url}
+            for key, (_, url, _) in personal_services.items()
         }})
     files["plugin.json"] = encode(plugin)
     return files

@@ -1,6 +1,6 @@
 # 跨境电商选品
 
-**[下载豆包工作安装包](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection.zip)**　1.4.1 · 首次使用只需这一个 ZIP。在豆包工作点「工作台 → 创建 → 上传压缩包」，选文件后「保存并应用」。保留压缩格式。GitHub 的「Code → Download ZIP」下载的是开发源码。
+**[下载豆包工作安装包](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection.zip)**　1.4.2 · 首次使用只需这一个 ZIP。在豆包工作点「工作台 → 创建 → 上传压缩包」，选文件后「保存并应用」。保留压缩格式。GitHub 的「Code → Download ZIP」下载的是开发源码。
 
 ## 第一次使用
 
@@ -28,7 +28,7 @@
 | 用卖家精灵或 Sorftime | 到「更多选项」选已授权的服务。按各自规则消耗额度。团队直查见下文。 |
 | 核对类目需求和退货趋势 | 有专业卖家账号时可用[亚马逊商机探测器](https://sell.amazon.com/tools/product-opportunity-explorer)。 |
 
-西柚直查先按[工具与计费规则](https://platform.xydc.com/docs/billing)核对赠送额度。程序将单次预算限制在 15 个赠送积分。无法确认套餐、周月余额不足或存在积分包时跳过，保留可用的公开结果，不自动切换到其他付费服务。连接是否可用以本人授权及实际返回为准。西柚的近月购买提示如 200+ 只代表门槛。代表款月销预估须有明确对应的 ASIN 和周期才单独列出。
+个人版使用选品工作台专属的连接器名称，避免与已有个人连接器同名。无需删除原有连接器。西柚直查先按[工具与计费规则](https://platform.xydc.com/docs/billing)核对赠送额度。程序将单次预算限制在 15 个赠送积分。无法确认套餐、周月余额不足或存在积分包时跳过，保留可用的公开结果，不自动切换到其他付费服务。连接是否可用以本人授权及实际返回为准。西柚的近月购买提示如 200+ 只代表门槛。代表款月销预估须有明确对应的 ASIN 和周期才单独列出。
 
 ## 团队专用安装包
 

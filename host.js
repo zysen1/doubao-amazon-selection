@@ -29,9 +29,15 @@ async function connect() {
           !(params.server === 'shelf' && params.name === 'search' && !enterprise)
         )
           throw Error('当前工作台未声明这个数据来源。')
-        return app.request({ method: 'doubao/callServerTool', params }, CallToolResultSchema, {
-          timeout: 30000,
-        })
+        // Personal connectors share one namespace with the merchant's other workbenches.
+        const server = enterprise ? provider : 'scout' + version.replaceAll('.', '') + '-' + params.server
+        return app.request(
+          { method: 'doubao/callServerTool', params: { ...params, server } },
+          CallToolResultSchema,
+          {
+            timeout: 30000,
+          },
+        )
       },
     }
   }

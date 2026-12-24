@@ -145,7 +145,7 @@ async function search(term, signal, fetcher) {
   const intro = await rpc(1, 'initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
-    clientInfo: { name: 'AmazonSelection', version: '1.4.1' },
+    clientInfo: { name: 'AmazonSelection', version: '1.4.2' },
   })
   if (!intro?.result?.capabilities?.tools) throw Error('榜单暂不可用')
   await rpc(undefined, 'notifications/initialized', {})
