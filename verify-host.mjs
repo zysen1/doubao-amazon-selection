@@ -25,6 +25,12 @@ const source = `
 import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge'
 import { EmptyResultSchema } from '@modelcontextprotocol/sdk/types.js'
 const view = document.querySelector('iframe')
+// AppBridge's generic schema can strip host-specific metadata before
+// dispatch. Check the actual outgoing request from the test frame as well.
+window.uiRequests=[]
+window.addEventListener('message', event=>{
+ if(event.source===view.contentWindow && event.data?.method==='ui/message') window.uiRequests.push(event.data.params)
+})
 const variant = location.search
 const autoRead = ['?auto','?autoSeller'].includes(variant)
 const caps = {openLinks: {}}
@@ -48,6 +54,7 @@ window.changeTheme = theme => bridge.setHostContext({theme})
 bridge.oninitialized = () => {window.ready = true}
 bridge.onmessage = async message => {
   events.messages.push(message)
+  if (variant==='?lost-receipt') throw Error('Lost receipt after accepting a message')
   const receipt = {status:window.statusOverride || 'submitted'}
   if (variant === '?linked' || autoRead) receipt.conversationId=conversationId
   if (autoRead) filename = message.content[0].text.match(/selection-[a-f0-9-]+\\.json/)?.[0]
@@ -216,6 +223,22 @@ async function assertPublicRequest(label) {
   const { messages, tools, downloads, links } = await log()
   assert.equal(messages.length, 1)
   const [request] = messages
+  if (!request.message) {
+    assert.equal(request.role, 'user')
+    assert.equal(request.content.length, 1)
+    assert.equal(request.content[0].type, 'text')
+    const text = request.content[0].text
+    assert.ok(text.includes(label))
+    assert.match(text, /不调用计费/)
+    assert.match(text, /ASIN/)
+    assert.match(text, /购买提示/)
+    assert.doesNotMatch(text, /selection-|painPoints|JSON/)
+    const sent = await page.evaluate(() => window.uiRequests)
+    assert.equal(sent.length, 1)
+    assert.deepEqual(sent[0]._meta?.['doubao/message'], { target: 'new', send: true })
+    assert.deepEqual({ tools, downloads, links }, { tools: [], downloads: [], links: [] })
+    return
+  }
   assert.equal(request.version, 1)
   assert.notEqual(request.send, false)
   assert.equal(request.message.role, 'user')
@@ -361,8 +384,7 @@ try {
   })
   assert.equal((await log()).messages.length, 1)
 
-  // Without a readable report, even a message-capable host should use the
-  // short visible task and put the research instructions in first-turn context.
+  // Hosts advertising ui/message may not support the separate creation RPC.
   const plain = await start('?plain')
   await button(plain.frame, '豆包查竞品').click()
   await plain.frame.getByRole('alert').waitFor()
@@ -371,10 +393,9 @@ try {
   await plain.frame.getByLabel('选品笔记').waitFor()
   assert.equal(await plain.task.count(), 0)
   await assertPublicRequest('desk lamp')
-  const detail = (await log()).messages[0].context.content[0].text
-  assert.ok(detail.includes('https://www.xydc.com/opendata/search-term-analysis/US/desk%20lamp'))
+  assert.equal((await log()).messages[0].role, 'user')
 
-  // An error may follow successful submission. Never fall back to ui/message
+  // An error may follow successful submission. Never use another method
   // and submit a second query when the status of the first request is unknown.
   const lost = await start('?lost-receipt')
   await lost.quick('travel bag')

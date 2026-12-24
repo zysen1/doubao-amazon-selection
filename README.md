@@ -1,6 +1,6 @@
 # 跨境电商选品
 
-**[下载豆包工作安装包](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection.zip)**　1.3.0 · 首次使用只需这一个 ZIP。在豆包工作点「工作台 → 创建 → 上传压缩包」，选文件后「保存并应用」。保留压缩格式。GitHub 的「Code → Download ZIP」下载的是开发源码。
+**[下载豆包工作安装包](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection.zip)**　1.3.1 · 首次使用只需这一个 ZIP。在豆包工作点「工作台 → 创建 → 上传压缩包」，选文件后「保存并应用」。保留压缩格式。GitHub 的「Code → Download ZIP」下载的是开发源码。
 
 ## 第一次使用
 

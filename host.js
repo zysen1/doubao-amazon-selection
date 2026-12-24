@@ -64,7 +64,10 @@ export async function send(s, draft = false, contextText = '') {
   const h = await host()
   if (!h) return copy(s)
   const message = { role: 'user', content: [{ type: 'text', text: s }] }
-  const create = draft || !!contextText || !h.caps.message
+  // Prefer the standard transport advertised by the host. Some Doubao
+  // desktop versions expose ui/message but reject the new-conversation RPC.
+  const create = !h.caps.message || draft
+  if (!create && contextText) message._meta = { 'doubao/message': { target: 'new', send: true } }
   let result
   try {
     if (create) {
@@ -83,7 +86,21 @@ export async function send(s, draft = false, contextText = '') {
       )
     } else result = await h.app.sendMessage(message)
   } catch (e) {
-    if (e?.code === -32601) throw Error('这个豆包版本不支持新建调研。请用「更多选项」或直接打开公开页。')
+    if (
+      e?.code === -32601 &&
+      draft &&
+      h.caps.message &&
+      h.app.getHostContext?.()?._meta?.['doubao/context']
+    ) {
+      // Only an explicit unsupported-method reply can fall back to another draft API.
+      const draftReceipt = received(
+        await h.app.sendMessage({ ...message, _meta: { 'doubao/message': { target: 'new', send: false } } }),
+      )
+      if (draftReceipt.status === 'drafted') return draftReceipt
+      throw Error('请检查豆包会话中的草稿，再附上商品图片。')
+    }
+    if (e?.code === -32601)
+      throw Error('这个版本未开放所需的会话能力。可用「更多选项」里的「复制任务」或直接打开公开页。')
     throw Error('暂时无法确认是否发出，请先查看豆包最近对话，避免重复查询。')
   }
   const info = received(result)
