@@ -1,3 +1,4 @@
+import { fromEvidence } from './pipeline.js'
 import { checkText, link, parseInput, record, sellerData } from './engine.js'
 import { isSellerSpritePayload, normalizeSellerSprite } from './sellersprite.js'
 
@@ -38,6 +39,8 @@ export function completeStudy(text, current, automatic = true) {
   if (!raw || typeof raw !== 'object' || raw.format || Array.isArray(raw))
     throw Error('需要本次调研报告，请从顶部「导入」恢复整个项目。')
   if (isSellerSpritePayload(raw)) throw Error('原始插件结果请通过顶部「导入」核对站点后打开。')
+  if (raw.observations && ['market', 'rivals'].includes(req.action))
+    return { item: fromEvidence(raw, current) }
   const result = parseInput(text)
   if (req.action === 'find') {
     if (!result.ideas?.length) throw Error('这份文件没有可用的候选方向。')

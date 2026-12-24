@@ -132,7 +132,7 @@ const headers = {
   'Access-Control-Allow-Origin': '*',
   'Content-Security-Policy': [
     "default-src 'none'",
-    withNetwork ? 'connect-src ' + domains.join(' ') : "connect-src 'none'",
+    'connect-src https://parseshelf.com ' + (withNetwork ? domains.join(' ') : ''),
     "base-uri 'none'",
     "form-action 'none'",
     'script-src ' + appOrigin,
@@ -154,9 +154,46 @@ page.on('pageerror', (e) => failures.push(e.message))
 page.on('console', (msg) => {
   if (msg.type() === 'error' && /Content Security Policy/i.test(msg.text())) failures.push(msg.text())
 })
+let publicMock = false
+const shelfCalls = []
 await page.route('**/*', async (route) => {
   const u = new URL(route.request().url())
   if (withNetwork && domains.includes(u.origin)) return route.continue()
+  if (u.origin === 'https://parseshelf.com') {
+    const headers = { 'Access-Control-Allow-Origin': '*' }
+    if (!publicMock) return route.fulfill({ status: 403, headers })
+    const req = route.request()
+    assert.equal(req.headers().authorization, undefined)
+    assert.equal(req.headers().cookie, undefined)
+    if (u.pathname === '/mcp') {
+      const { id, method, params } = req.postDataJSON()
+      shelfCalls.push(method)
+      if (method === 'notifications/initialized') return route.fulfill({ status: 202, headers })
+      const results = ['B0TEST0061', 'B0TEST0062'].map((asin) => ({
+        id: 'asin:' + asin,
+        title: 'Test Packing Cubes ' + asin,
+      }))
+      if (method === 'tools/call')
+        assert.deepEqual(params, { name: 'search', arguments: { query: 'packing cubes' } })
+      const result =
+        method === 'initialize' ? { capabilities: { tools: {} } } : { structuredContent: { results } }
+      return route.fulfill({ headers, json: { jsonrpc: '2.0', id, result } })
+    }
+    const asin = u.pathname.match(/^\/api\/v1\/public\/asin-badge\/(B0TEST006[12])\.json$/)?.[1]
+    assert.ok(asin)
+    shelfCalls.push(asin)
+    return route.fulfill({
+      headers,
+      json: {
+        asin,
+        title: 'Test Packing Cubes ' + asin,
+        price_now: asin.endsWith('1') ? 8.9 : 16.99,
+        rating: 4.4,
+        est_monthly_units: asin.endsWith('1') ? 430 : 870,
+        observed_date: new Date().toISOString().slice(0, 10),
+      },
+    })
+  }
   if (u.origin === hostOrigin) {
     if (u.pathname === '/host.js')
       return route.fulfill({
@@ -323,13 +360,14 @@ try {
     '只看轻便款',
     '公开',
     '不调用计费',
-    'painPoints',
-    'keywords',
+    'pick-result',
+    'observations',
   ]) {
     assert.ok(content.text.includes(expected), 'Missing prompt text: ' + expected)
   }
   assert.equal(sent.tools.length, 0)
-  assert.match(content.text, /selection-[a-f0-9-]+\.json/)
+  assert.match(content.text, /跨境电商选品\.html/)
+  assert.doesNotMatch(content.text, /selection-[a-f0-9-]+\.json/)
   await frame.getByLabel('选品笔记').fill('向工厂核对包装尺寸')
   await button(frame, '加入对比').click()
   await frame.getByTitle('保存全部调研和试算').click()
@@ -543,6 +581,50 @@ try {
   assert.equal(Number(await publicPage.frame.getByLabel('单件售价').inputValue()), 42.5)
   assert.equal((await log()).messages.length, 1)
 
+  publicMock = true
+  const shelf = await start('?shelf')
+  await button(shelf.frame, '试试旅行收纳袋').click()
+  assert.equal(await shelf.frame.getByLabel('选品搜索').inputValue(), '旅行收纳袋')
+  await button(shelf.frame, '豆包查竞品').click()
+  const match = shelf.frame.getByRole('row').filter({ hasText: 'B0TEST0062' })
+  await match.getByRole('cell').filter({ hasText: '$16.99' }).waitFor()
+  assert.deepEqual(shelfCalls.slice(0, 3), ['initialize', 'notifications/initialized', 'tools/call'])
+  assert.deepEqual(shelfCalls.slice(3).sort(), ['B0TEST0061', 'B0TEST0062'])
+  assert.match(await match.innerText(), /870/)
+  await shelf.frame.getByLabel('竞品排序').selectOption('model')
+  assert.match(await shelf.frame.locator('tbody tr').first().innerText(), /B0TEST0062/)
+  await button(match, '按此价试算').click()
+  assert.equal(await shelf.frame.getByLabel('单件售价').inputValue(), '16.99')
+  for (const [k, v] of Object.entries({
+    汇率: 7,
+    采购价: 30,
+    头程: 3,
+    履约费: 3,
+    平台佣金: 15,
+    广告占比: 10,
+    退货预留: 5,
+    其他费用: 0,
+    目标贡献率: 15,
+  }))
+    await shelf.frame.getByLabel(k, { exact: true }).fill(String(v))
+  const table = shelf.frame.getByRole('table', { name: '同成本跟价试算' })
+  assert.match(await table.innerText(), /10\.39/)
+  assert.match(await table.innerText(), /29\.25/)
+  await button(table, '$8.90').click()
+  assert.equal(await shelf.frame.getByLabel('单件售价').inputValue(), '8.9')
+  assert.equal(await shelf.frame.getByLabel('采购价', { exact: true }).inputValue(), '30')
+  assert.deepEqual(await log(), { messages: [], tools: [], downloads: [], links: [] })
+  await button(shelf.frame, '豆包补查').click()
+  await button(shelf.task, '发送给豆包').click()
+  await shelf.frame.getByText(/原有明细和试算已保留/).waitFor()
+  assert.match(await match.innerText(), /870/)
+  const morePrompt = (await log()).messages[0].content[0].text
+  assert.match(morePrompt, /B0TEST0062/)
+  assert.doesNotMatch(morePrompt, /"plan"|"cost"|"memo"/)
+  await button(shelf.frame, '算利润').click()
+  assert.equal(await shelf.frame.getByLabel('采购价', { exact: true }).inputValue(), '30')
+  assert.match(await table.innerText(), /29\.25/)
+  publicMock = false
   const photo = await start('?photo')
   await button(photo.frame, '看图找同款').click()
   await page.evaluate(() => {

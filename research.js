@@ -205,7 +205,11 @@ function purchaseLabel(value) {
   const label = clean(value)
     .replace(/\s+bought in (?:the )?past month$/i, '')
     .replace(/^([<>])\s+/, '$1')
-  return /^(?:[<>][1-9]\d{0,8}|[1-9]\d{0,7}(?:(?:\.\d{1,2})?[kK])?\+)$/.test(label) ? label : ''
+  return /^(?:[<>][1-9]\d{0,8}|[1-9]\d{0,2}(?:,\d{3}){1,2}\+|[1-9]\d{0,7}(?:(?:\.\d{1,2})?[kK])?\+)$/.test(
+    label,
+  )
+    ? label
+    : ''
 }
 
 // Spreadsheet paste, including quoted commas, doubled quotes and line breaks.

@@ -1,7 +1,8 @@
 import { App } from '@modelcontextprotocol/ext-apps'
 import { CallToolResultSchema, ResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { name, version } from './package.json'
-export const embedded = window.parent !== window,
+export const portable = !!document.getElementById('selection-data')
+export const embedded = !portable && window.parent !== window,
   sellerEdition = document.documentElement.dataset.enterprise === 'seller',
   enterprise = sellerEdition || document.documentElement.dataset.enterprise === 'yes'
 let connection
@@ -17,12 +18,17 @@ async function connect() {
   await app.connect(undefined, { timeout: 12000 })
   theme(app.getHostContext())
   const caps = app.getHostCapabilities() || {}
-  // Only the enterprise plugin has a data server. Routing and credentials
-  // stay in the host, and no request runs before a merchant starts a query.
+  // Credentials stay in the host. Only route to providers declared by this ZIP.
   const sdk = {}
-  if (enterprise && caps.experimental?.['doubao/workbench']?.serverRouting === true) {
+  if (caps.experimental?.['doubao/workbench']?.serverRouting === true) {
     sdk.workbench = {
       callServerTool(params) {
+        const provider = sellerEdition ? 'sellersprite' : enterprise ? 'sorftime' : 'xydc'
+        if (
+          params.server !== provider &&
+          !(params.server === 'shelf' && params.name === 'search' && !enterprise)
+        )
+          throw Error('当前工作台未声明这个数据来源。')
         return app.request({ method: 'doubao/callServerTool', params }, CallToolResultSchema, {
           timeout: 30000,
         })

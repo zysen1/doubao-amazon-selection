@@ -25,3 +25,5 @@
 ## 数据与服务
 
 Frankfurter 汇率、品牌官网商品信息和选品服务的返回内容适用各数据源的使用条款。使用者须自行取得所需的服务权限。安装包不提供商家账号、密钥、付费额度或数据再分发许可。
+
+美国站榜单检索和商品快照来自 [ParseShelf](https://parseshelf.com/amazon-mcp-server/)。月销量为其榜单模型估值。西柚洞察的[公开资料](https://www.xydc.com/)与[授权工具](https://platform.xydc.com/docs/billing)分别适用对应的访问和计费条件。安装包不含在线调研结果，测试用例使用合成记录。

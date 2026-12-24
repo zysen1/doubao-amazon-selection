@@ -133,7 +133,7 @@ def manifest(resources=None):
         "appearance": {"themeId": "green"},
         "additionalContext": (
             "为跨境商家判断商品是否值得验证。没方向时从货源和预算出发。先在会话里用中文给结论和下一步，再列可核验的竞品表。"
-            "默认只使用豆包公开搜索，先将品名翻译成目标市场常用词。亚马逊原页受限时可核对西柚洞察公开商品页。区分第三方快照和站内标价，标注实际可点击来源及时间。先在会话给出3到5款同规格竞品表与建议，实际查到更少就说明缺口。未指定数据服务时，不使用计费工具。不要要求复制结果。"
+            "比价时以同站同 ASIN 合并各来源。若指定 pick-result，须读取该技能说明并交付带数据的交互页。默认只使用豆包公开搜索，先将品名翻译成目标市场常用词。亚马逊原页受限时可核对西柚洞察公开商品页。区分第三方快照和站内标价，标注实际可点击来源及时间。先在会话给出3到5款同规格竞品表与建议，实际查到更少就说明缺口。未指定数据服务时，不使用计费工具。不要要求复制结果。"
             "查市场时取本次能查到的最新数据，附来源、站点、查询时间和统计周期。查询时间不能替代统计日期。"
             "区分商家订单、第三方估算和未知。卖家精灵的预估月销须标明口径，同一父体下的变体不能重复计入销量。"
             "父体关系未核实就只列单款数据，不汇总销量或推算份额。评分人数与文字评论条数分开。品牌官网报价不能代替平台成交价或销量。"
@@ -151,6 +151,7 @@ def manifest(resources=None):
                         "path": "web/index.html",
                         "permissions": {"clipboardWrite": {}},
                         "csp": {"connectDomains": [
+                            "https://parseshelf.com",
                             "https://api.frankfurter.dev",
                             "https://www.keychron.com",
                             "https://www.westpaw.com",
@@ -209,10 +210,15 @@ class Entry(HTMLParser):
 
 
 def common_files(resources=None):
-    skills = read_tree(BASE / "skills", {".md", ".json", ".txt"})
-    required = {f"{name}/SKILL.md" for name in CHOICES}
+    skills = read_tree(BASE / "skills", {".md", ".json", ".txt", ".py"})
+    require([k for k in skills if k.endswith(".py")] == ["pick-result/scripts/render.py"], "不支持其他随包脚本")
+    preview = (RELEASE / "跨境电商选品预览.html").read_bytes()
+    marker = b'<script id="selection-data" type="application/octet-stream">__SCOUT_REPORT_B64__</script>'
+    require(preview.count(b'<div id="root"></div>') == 1, "预览模板不完整")
+    skills["pick-result/assets/workbench.html"] = preview.replace(b'<div id="root"></div>', marker + b'<div id="root"></div>')
+    required = {f"{name}/SKILL.md" for name in (*CHOICES, "pick-result")}
     require({path for path in skills if path.endswith("/SKILL.md")} == required, "技能目录与推荐位不一致")
-    for name in CHOICES:
+    for name in (*CHOICES, "pick-result"):
         body = skills[f"{name}/SKILL.md"].decode()
         parts = body.split("---", 2)
         require(len(parts) == 3 and not parts[0] and f"\nname: {name}\n" in parts[1], f"技能名称不一致 {name}")
@@ -243,11 +249,11 @@ def edition(base_files, provider="personal"):
     files = base_files.copy()
     service = PROVIDERS[provider] if provider != "personal" else None
     label = NAME + " · " + service["name"] + "企业版" if service else PERSONAL_TITLE
-    intro = "输入品名或亚马逊链接，直接让豆包查公开价格和购买提示，无需开通数据插件。也可以算利润、查差评。"
+    intro = "输入品名或亚马逊链接，核对多来源竞品，点售价算利润。可先用公开资料。"
     if service:
         intro += "企业自建版可在授权后直接查询 " + service["name"] + "。"
     display = {
-        "displayName": {"zh": label, "en": "Cross-border Product Scout 1.3" + (" · " + service["en"] if service else "")},
+        "displayName": {"zh": label, "en": "Cross-border Product Scout 1.4" + (" · " + service["en"] if service else "")},
         "displayDescription": {"zh": intro},
         "icon": "./" + ICON,
     }
@@ -280,6 +286,20 @@ def edition(base_files, provider="personal"):
             }],
             "injections": [{"target": "header", "name": service["header"], "value": service["template"]}],
         })
+    else:
+        # Standard OAuth discovery only. No personal secret or static auth template.
+        display["mcpServers"] = {"xydc": {
+            "displayName": {"zh": "西柚洞察"},
+            "displayDescription": {"zh": "授权后查亚马逊竞品、价格、购买提示和代表款预估销量。"},
+        }}
+        display["mcpServers"]["shelf"] = {
+            "displayName":{"zh":"ParseShelf 美国站公开榜单"},
+            "displayDescription":{"zh":"查美国站公开榜单的商品与 ASIN。月销为模型预估。"},
+        }
+        files["mcp.json"] = encode({"mcpServers": {
+            "xydc": {"type": "streamable-http", "url": "https://mcp.xydc.com/mcp"},
+            "shelf": {"type": "streamable-http", "url":"https://parseshelf.com/mcp"},
+        }})
     files["plugin.json"] = encode(plugin)
     return files
 

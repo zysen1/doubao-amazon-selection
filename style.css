@@ -1521,3 +1521,67 @@ dialog .inputline {
     margin-bottom: 6px;
   }
 }
+.sourceChoice,
+.evidenceNote {
+  display: flex;
+  gap: 8px 14px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 14px auto;
+}
+.sourceChoice label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sourceChoice span {
+  opacity: 0.8;
+}
+.sourceChoice input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #087661;
+  cursor: pointer;
+}
+.sourceDetail {
+  font-size: 12px;
+  margin-top: 5px;
+  text-align: left;
+  white-space: normal;
+  max-width: 240px;
+}
+.sourceDetail summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.sourceDetail small,
+.priceOrigin,
+.estimates small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.sourceDetail div {
+  padding: 5px 0;
+  white-space: normal;
+}
+.estimates small {
+  white-space: normal;
+  min-width: 135px;
+  max-width: 170px;
+}
+.evidenceNote {
+  justify-content: flex-start;
+  margin: 0;
+  padding: 10px 14px;
+  background: #0875600b;
+  border-radius: 10px;
+}

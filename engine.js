@@ -1,3 +1,4 @@
+import { mergeEvidence } from './evidence.js'
 import { parseResearch, summarize, day, timestamp } from './research.js'
 export const sites = {
   US: ['美国', 'com', 'USD', '$', '🇺🇸'],
@@ -58,6 +59,8 @@ export function target(raw, site = 'US') {
     if (!query) throw Error('链接里没有找到 ASIN，请粘贴商品页的 10 位编号。')
   }
   checkText(query)
+  if (/\b\d{3}-\d{7}-\d{7}\b|\b(?:sk-|ghp_|github_pat_)[\w-]{8,}/i.test(query))
+    throw Error('请移除订单号或凭据，只保留商品名、ASIN 或商品链接。')
   if (query.length > 110 || /https?:\/\//i.test(query))
     throw Error('一次请输入一个简短品名、ASIN 或亚马逊链接。')
   if (/^(?=[A-Z\d]*\d)[A-Z\d]{10}$/i.test(query)) asin = query = query.toUpperCase()
@@ -169,7 +172,10 @@ export function bins(rows) {
   return bins.filter((b) => b.count)
 }
 export const sellerData = (r) =>
-  r.channel === 'seller' || r.channel === 'sellerChat' || /卖家精灵|seller[\s_-]*sprite/i.test(r.source || '')
+  !r.evidence &&
+  (r.channel === 'seller' ||
+    r.channel === 'sellerChat' ||
+    /卖家精灵|seller[\s_-]*sprite/i.test(r.source || ''))
 export const cleanPeriod = (v) =>
   typeof v === 'string' && /^(?:近\s*30\s*天|[12]\d{3}-(?:0[1-9]|1[0-2]))$/.test(v.trim())
     ? v.trim().replace(/\s+/g, '')
@@ -193,6 +199,18 @@ export function verdict(r) {
     return r.keywords.length || r.painPoints.length
       ? '已收集买家线索，下一步核对同款商品的售价。'
       : '先补充同类商品，再比较竞争和利润。'
+  if (r.evidence) {
+    const covered = Object.values(r.evidence).filter((d) => d.estimates.length).length
+    return (
+      '已核对 ' +
+      s.count +
+      ' 款，' +
+      s.priceCount +
+      ' 款有售价，' +
+      covered +
+      ' 款有注明来源和范围的销量预估。先确认规格，再按单款售价试算。'
+    )
+  }
   if (sellerData(r))
     return s.salesCount
       ? '有 ' + s.salesCount + ' 款带父体预估月销。先核对同款规格和售价，再按单款试算。'
@@ -476,6 +494,9 @@ export function parseInput(s) {
           example: !!x.example,
           caseNo: Number.isInteger(x.caseNo) ? x.caseNo : undefined,
           channel: ['mcp', 'manual', 'seller', 'sellerChat'].includes(x.channel) ? x.channel : '',
+          ...(Array.isArray(x.observations)
+            ? { ...mergeEvidence(x, x.site, x.query), channel: 'evidence' }
+            : {}),
           period: cleanPeriod(x.period),
           priced: clean(x.priced, 400),
           store: clean(x.store, 90),
@@ -547,7 +568,10 @@ export function report(r) {
       : []),
     '## 竞品样本' + (s.count > 100 ? '（明细仅列前 100 款）' : ''),
     !s.salesCount && !sellerData(r)
-      ? s.count + ' 款，售价中位数 ' + money(s.medianPrice, r.site) + '。月销量未知，购买提示按来源原文保留。'
+      ? s.count +
+        ' 款，售价中位数 ' +
+        money(s.medianPrice, r.site) +
+        (r.evidence ? '。购买提示和销量预估按口径单独保留。' : '。月销量未知，购买提示按来源原文保留。')
       : s.count +
         ' 款，售价中位数 ' +
         money(s.medianPrice, r.site) +
@@ -580,6 +604,23 @@ export function report(r) {
           (p.ratingCount != null ? ' · 评分人数 ' + f(p.ratingCount) : '') +
           (sellerData(r) ? ' · 评分人数 ' : ' · 评论 ') +
           f(p.reviews) +
+          (r.evidence?.[p.asin]?.estimates || [])
+            .map(
+              (v) =>
+                ' · ' +
+                { shelf: 'ParseShelf', xydc: '西柚', seller: '卖家精灵', sorftime: 'Sorftime' }[v.source] +
+                ' ' +
+                v.period +
+                ' ' +
+                { bsr: '榜单模型', parent: '父体', asin: '单款', representative: '代表款' }[v.scope] +
+                ' ' +
+                v.asin +
+                ' 预估 ' +
+                f(v.sales) +
+                ' 件',
+            )
+            .join('') +
+          (r.evidence?.[p.asin]?.notes || []).map((v) => ' · ' + safe(v)).join('') +
           (p.asin ? '  ' + link(r.site, p.asin) : ' ' + safe(p.url)),
       ),
     '## 关键词与痛点',
@@ -631,6 +672,7 @@ export function report(r) {
 
 export function origin(r) {
   if (r.caseNo != null) return '历史案例'
+  if (r.evidence) return r.restored ? '项目快照 · 多来源核验' : '按 ASIN 核验'
   if (r.channel === 'manual') return r.restored ? '项目快照 · 手工核价' : '商家手工核价'
   if (sellerData(r))
     return (

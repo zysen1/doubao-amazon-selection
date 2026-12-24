@@ -33,6 +33,8 @@ const archive = (list) => parseInput(JSON.stringify({ format: 'amazon-selection-
 const block = (o) => '分析完成\n```json\n' + JSON.stringify(o) + '\n```'
 
 test('A product link selects the marketplace. Plain search terms preserve the selected site', () => {
+  assert.throws(() => target('123-4567890-1234567'), /订单号/)
+  assert.throws(() => target('ghp_' + 'z'.repeat(10)), /凭据/)
   assert.deepEqual(target('  dog toy  ', 'JP'), { query: 'dog toy', site: 'JP', asin: '' })
   assert.equal(target('waterproof').asin, '')
   assert.deepEqual(target(' b0123abcde '), { query: 'B0123ABCDE', site: 'US', asin: 'B0123ABCDE' })

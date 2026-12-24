@@ -75,10 +75,27 @@ import { querySellerSprite } from './sellersprite'
 import { readReport, canReadReport, supportsReport } from './artifacts'
 import { intake, completeStudy } from './intake'
 import { querySorftime } from './connector'
-import { host, send, save, openLink, embedded, copy, enterprise, sellerEdition, openStudy } from './host'
+import { studyPrompt, initialReport, providerLabel, estimateText, fromEvidence } from './pipeline.js'
+import { queryShelf, publicTerm, shelfURL } from './shelf.js'
+import { checkXY, queryXY } from './xydc.js'
+import { version } from './package.json'
+import {
+  portable,
+  host,
+  send,
+  save,
+  openLink,
+  embedded,
+  copy,
+  enterprise,
+  sellerEdition,
+  openStudy,
+} from './host'
 import logo from './icon.svg'
 import './style.css'
 const root = document.getElementById('root')
+const boot = portable ? initialReport(document) : null
+const seeded = boot && !boot.error ? boot : null
 if (embedded) document.body.classList.add('embedded')
 const cover = document.getElementById('covers').src
 const A = ({ i }) => (
@@ -142,10 +159,10 @@ function Panel({ title, close, children }) {
 const TaskContext = React.createContext()
 const useDesk = () => React.useContext(TaskContext)
 function App() {
-  const [list, L] = state([]),
-    [page, P] = state('home'),
-    [current, C] = state(''),
-    [tab, T] = state(0),
+  const [list, L] = state(seeded ? [seeded] : []),
+    [page, P] = state(seeded ? 'report' : 'home'),
+    [current, C] = state(seeded?.id || ''),
+    [tab, T] = state(seeded ? 1 : 0),
     [modal, M] = state(null),
     [site, S] = state('US'),
     [q, Q] = state(''),
@@ -248,6 +265,13 @@ function App() {
     }
   }
   const imp = (x) => M({ type: 'import', x })
+  if (boot?.error)
+    return (
+      <main className="room">
+        <h1>跨境电商选品</h1>
+        <p role="alert">{boot.error}</p>
+      </main>
+    )
   const api = {
     list,
     L,
@@ -276,7 +300,7 @@ function App() {
     <TaskContext.Provider value={api}>
       <div className="shell">
         <div className="topbar">
-          <button className="brand" onClick={() => nav('home')}>
+          <button className="brand" onClick={() => (portable ? nav('report', 1) : nav('home'))}>
             <img src={logo} width="32" height="32" alt="" />
             <b>跨境电商选品</b>
           </button>
@@ -289,22 +313,30 @@ function App() {
               <button
                 key={p}
                 className={p === page || (p === 'home' && page === 'report') ? 'on' : ''}
-                onClick={() => (p === 'calc' && page === 'report' ? view(r, 3) : nav(p))}
+                onClick={() =>
+                  portable && p === 'home'
+                    ? nav('report', 1)
+                    : p === 'calc' && (page === 'report' || portable)
+                      ? nav('report', 3)
+                      : nav(p)
+                }
               >
                 <I />
-                {name}
+                {portable && p === 'home' ? '商品对比' : name}
                 {p === 'compare' && pins.length > 0 && <i>{pins.length}</i>}
               </button>
             ))}
           </nav>
           <div className="tools">
-            <button
-              title="打开项目或导入数据"
-              onClick={() => imp(page === 'report' && r.phase === '待回填' ? r : undefined)}
-            >
-              <FolderOpen />
-              <span>导入</span>
-            </button>
+            {!portable && (
+              <button
+                title="打开项目或导入数据"
+                onClick={() => imp(page === 'report' && r.phase === '待回填' ? r : undefined)}
+              >
+                <FolderOpen />
+                <span>导入</span>
+              </button>
+            )}
             <button onClick={backup} title="保存全部调研和试算">
               <Download />
               <span>保存项目</span>
@@ -382,6 +414,22 @@ function App() {
 }
 function Home({ q, Q }) {
   const { list, site, S, imp, run, live, view, M, linked, nav, tip, goUrl } = useDesk()
+  const [useXY, UseXY] = state(false)
+  const [checking, Checking] = state(false),
+    [xyStatus, setStatus] = state('')
+  async function inspectXY() {
+    if (checking || sending) return
+    Checking(true)
+    try {
+      const h = await host()
+      const status = await checkXY(h?.sdk?.workbench)
+      setStatus(status.message)
+    } catch {
+      setStatus('暂未连接，请在豆包完成西柚授权。仍可用公开资料。')
+    } finally {
+      Checking(false)
+    }
+  }
   const [sending, Busy] = state(false),
     [failure, ErrorText] = state(''),
     submitting = useRef(false),
@@ -401,20 +449,68 @@ function Home({ q, Q }) {
       return
     }
     if (!parsed) return more()
-    if (!embedded || linked === 'copy') return more()
+    if ((!embedded || linked === 'copy') && (parsed.site !== 'US' || !publicTerm(parsed.query))) return more()
     submitting.current = true
     Busy(true)
     ErrorText('')
     try {
       const x = record(parsed),
         action = x.asin ? 'rivals' : 'market'
-      const h = await host()
+      const h = linked === 'copy' ? null : await host()
       const canImport = !!h?.caps?.message && supportsReport(h)
       const filename = 'selection-' + crypto.randomUUID() + '.json'
-      const { message, context } = publicBrief(x)
-      const receipt = canImport
-        ? await send(promptFor(x, action, 'free', '', filename))
-        : await send(message, false, context)
+      const qTerm = parsed.site === 'US' ? publicTerm(parsed.query) : ''
+      const [shelf, xy] = await Promise.allSettled([
+        queryShelf(parsed, h?.sdk.workbench),
+        useXY
+          ? queryXY(h?.sdk.workbench, { ...parsed, query: qTerm || parsed.query })
+          : Promise.resolve(null),
+      ])
+      let why = '',
+        ready = null
+      if (useXY && xy.status === 'rejected')
+        why = (xy.reason?.message || '西柚暂时没有可用数据。') + ' 已保留公开查询。'
+      const observations = [...(xy.value?.observations || []), ...(shelf.value || [])]
+      if (observations.length) {
+        const current = fromEvidence({
+          site: x.site,
+          query: x.query,
+          currency: sites[x.site][2],
+          observations,
+        })
+        ready = { ...current, id: x.id, asin: x.asin }
+        if (why) ready.warnings.push(why)
+        if (xy.value?.warnings?.length) ready.warnings.push(...xy.value.warnings)
+        if (!canImport) {
+          view(ready, 1)
+          return
+        }
+      }
+      if (!h) {
+        ErrorText('本次没有匹配的美国站公开榜单商品。请在豆包内查更多公开资料，或更换商品词。')
+        return
+      }
+      const provider = 'free'
+      const message = studyPrompt(x, { filename, provider, portable: !canImport, prior: ready?.observations })
+      const brief = publicBrief(x)
+      let receipt
+      try {
+        receipt = await (h.caps.message
+          ? send(message, false, brief.context)
+          : send(brief.message, false, message + '\n' + brief.context))
+      } catch (e) {
+        if (ready) {
+          view(
+            {
+              ...ready,
+              warnings: [...ready.warnings, '已保留查到的商品。未能确认补查任务是否提交，请查看最近对话。'],
+            },
+            1,
+          )
+          return
+        }
+        throw e
+      }
       const submitted = receipt?.status === 'submitted'
       const note = submitted
         ? '已发送，直接在豆包会话里看对比表。'
@@ -422,13 +518,14 @@ function Home({ q, Q }) {
           ? '请在豆包会话确认发送。'
           : '请先查看豆包最近对话，避免重复发送。'
       view({
-        ...x,
-        note,
+        ...(ready || x),
+        note: why || note,
         phase: canImport ? '待回填' : submitted ? '会话调研' : '待确认',
         request: {
           action,
           filename,
-          provider: 'free',
+          provider,
+          portable: !canImport,
           conversationId: receipt?.conversationId || '',
           submitted,
           quick: true,
@@ -448,7 +545,7 @@ function Home({ q, Q }) {
         <h1>
           这个产品<span>值得做吗？</span>
         </h1>
-        <p className="fastNote">豆包查公开资料，直接对比同款、价格和购买提示。无需开通数据插件。</p>
+        <p className="fastNote">查竞品、对比售价和月销预估，再按你的成本算利润。</p>
         <form className="search" onSubmit={quick} aria-busy={sending}>
           <Site
             value={site}
@@ -485,11 +582,33 @@ function Home({ q, Q }) {
               <X />
             </button>
           )}
-          <button disabled={sending} className="primary launch">
+          <button disabled={sending || checking} className="primary launch">
             <Search />
             {sending ? '查询中…' : '豆包查竞品'}
           </button>
         </form>
+        {embedded && !enterprise && (
+          <div className="sourceChoice">
+            <label>
+              <input
+                type="checkbox"
+                checked={useXY}
+                disabled={sending}
+                onChange={(e) => UseXY(e.target.checked)}
+              />{' '}
+              同时查西柚洞察
+            </label>
+            <span>
+              {useXY
+                ? '仅用已授权的赠送额度，最多 15 积分。未连接时查公开页。'
+                : '美国站先查 ParseShelf 公开榜单，没有匹配时由豆包联网补查'}
+            </span>
+            <button type="button" className="link" onClick={inspectXY} disabled={sending || checking}>
+              {checking ? '正在检查…' : '检查西柚连接'}
+            </button>
+            {xyStatus && <small role="status">{xyStatus}</small>}
+          </div>
+        )}
         {failure && (
           <p className="fastError" role="alert">
             {failure}
@@ -511,6 +630,16 @@ function Home({ q, Q }) {
           </div>
         )}
         <div className="shortcuts" inert={sending ? true : undefined}>
+          <button
+            onClick={() => {
+              S('US')
+              Q('旅行收纳袋')
+              search.current?.focus()
+            }}
+          >
+            试试旅行收纳袋
+          </button>
+          <em />
           <button onClick={() => run(null, 'find')}>
             <Lightbulb />
             还没想好卖什么
@@ -591,7 +720,7 @@ function Home({ q, Q }) {
             : linked === 'copy'
               ? '当前请复制任务到会话'
               : linked === 'ready'
-                ? '已连接豆包工作'
+                ? '已连接豆包工作 · ' + version
                 : '正在连接豆包工作'}
         </small>
       </footer>
@@ -607,7 +736,13 @@ function Help() {
         <p>
           直接输入品名即可。首页只让豆包查公开资料，不需要第三方账号。购买提示反映大致人数，不能当作精确销量。品牌卡片查的是官网价格。
         </p>
-        <p>想查更多数据，选「更多选项」。已有亚马逊专业卖家账号也可以用官方商机探测器看细分需求。</p>
+        <p>
+          美国站公开直查会把商品检索词或 ASIN 发送给
+          ParseShelf，查询其收录的畅销品。榜单覆盖有限，月销来自其排名模型。只传商品词，不传你的成本、笔记或店铺凭据。
+        </p>
+        <p>
+          勾选「同时查西柚洞察」后，工作台先检查赠送额度。已授权的查询结果会直接进表。遇到访问受限时，豆包会按可用的公开资料继续核对。不同客户端可能会在会话中生成可直接试算的交互页。
+        </p>
         <button
           className="resource"
           onClick={() =>
@@ -660,6 +795,13 @@ function Task({ x: initial, action: initialAction, extraText = '', editable = fa
     } catch (e) {
       inputError = e.message
     }
+  const [canFetchReport, SetCanFetchReport] = state(false)
+  useEffect(() => {
+    if (embedded)
+      host()
+        .then((h) => SetCanFetchReport(supportsReport(h)))
+        .catch(() => {})
+  }, [])
   const action = editable && x.asin ? 'rivals' : initialAction
   const [filename] = state(() => 'selection-' + crypto.randomUUID() + '.json')
   const { close, view, linked, imp } = useDesk()
@@ -674,10 +816,23 @@ function Task({ x: initial, action: initialAction, extraText = '', editable = fa
     sample = action === 'sample',
     direct = svc === 'direct' || svc === 'sellerDirect',
     manual = linked !== 'ready'
+  const evidenceTask =
+    embedded && ['market', 'rivals'].includes(action) && ['free', 'seller', 'xydc', 'sorftime'].includes(svc)
+  const interactive = evidenceTask && !canFetchReport
+  const supplement = evidenceTask && !!x.observations?.length
   let message = '',
     invalid = ''
   try {
-    message = promptFor(x, action, direct ? (sellerEdition ? 'seller' : 'sorftime') : svc, extra, filename)
+    message =
+      interactive || supplement
+        ? studyPrompt(x, {
+            filename,
+            portable: interactive,
+            provider: svc,
+            extra,
+            prior: x.observations || [],
+          })
+        : promptFor(x, action, direct ? (sellerEdition ? 'seller' : 'sorftime') : svc, extra, filename)
   } catch (e) {
     invalid = e.message
   }
@@ -730,6 +885,25 @@ function Task({ x: initial, action: initialAction, extraText = '', editable = fa
         Z(how + ' 货源表将在会话里显示。')
         return
       }
+      if (supplement) {
+        view(
+          {
+            ...x,
+            request: {
+              filename,
+              action,
+              provider: svc,
+              portable: interactive,
+              supplement: true,
+              conversationId: receipt?.conversationId || '',
+              submitted: status === 'submitted',
+              note: how,
+            },
+          },
+          1,
+        )
+        return
+      }
       const fresh =
         x.products.length || x.keywords.length || x.painPoints.length
           ? record({ site: x.site, query: x.query, asin: x.asin })
@@ -742,6 +916,7 @@ function Task({ x: initial, action: initialAction, extraText = '', editable = fa
           filename,
           action,
           provider: svc,
+          portable: interactive,
           conversationId: receipt?.conversationId || '',
           submitted: status === 'submitted',
         },
@@ -838,7 +1013,7 @@ function Task({ x: initial, action: initialAction, extraText = '', editable = fa
                   : '按当地语言关键词查询一页，直接载入竞品。'
                 : '只提交站点和查询词，直接读取商品。'
               : svc === 'xydc'
-                ? '首次添加西柚洞察连接器并登录授权。按需查询一至两次，购买提示不代表实际订单。'
+                ? '需要先登录授权，仅使用赠送额度，要求最多 15 积分。连接或额度不可用时改为公开核对。'
                 : svc === 'seller'
                   ? '请先连接橙色 S「卖家精灵」。本次最多查询两次，父体销量为估算。'
                   : '只查已连接的市场数据，最多 2 次查询。'}
@@ -866,7 +1041,7 @@ function Task({ x: initial, action: initialAction, extraText = '', editable = fa
                   ? '生成货源对照表和询价草稿，不联系供应商。'
                   : direction
                     ? '先选出三个品类，再逐个调研。没有安装技能时，豆包可以按你的条件查公开资料。'
-                    : '豆包会话将直接展示对比表。支持读取报告时自动带回，否则可导入文件。'}
+                    : '豆包会话会展示对比表。支持读取报告时自动带回竞品，否则请在会话打开交互页。'}
             </small>
             <details open={details} onToggle={(e) => U(e.currentTarget.open)}>
               <summary>查看发给豆包的内容</summary>
@@ -1110,9 +1285,9 @@ function Detail() {
   return (
     <main className="room">
       <div className="line">
-        <button className="back" onClick={() => nav('home')}>
+        <button className="back" onClick={() => (portable ? view(r, 1) : nav('home'))}>
           <ChevronLeft />
-          选品调研
+          {portable ? '竞品明细' : '选品调研'}
         </button>
         <div className="buttons">
           <button
@@ -1145,16 +1320,16 @@ function Detail() {
             )}
           </div>
         </div>
-        {data && (
+        {data && !portable && (
           <button className="outline" onClick={() => (r.store ? live(0, true, r) : run(r))}>
             <RefreshCw />
-            {r.store ? '刷新报价' : '重新调研'}
+            {r.store ? '刷新报价' : r.evidence ? '豆包补查' : '重新调研'}
           </button>
         )}
       </div>
       <div className="tabs">
         {options.map((o, i) =>
-          r.store && (i === 1 || i === 2) ? null : (
+          (r.store && (i === 1 || i === 2)) || (portable && i === 2) ? null : (
             <button className={tab === i ? 'on' : ''} onClick={() => switchTab(i)} key={o}>
               {r.store && i === 0 ? '官网报价' : o}
               {i === 1 && s.count > 0 && <small>{s.count}</small>}
@@ -1162,11 +1337,10 @@ function Detail() {
           ),
         )}
       </div>
+      {r.request && <Pending key={r.request.filename} compact={data || tab === 3} />}
       {tab === 3 ? (
         <Profit />
-      ) : !data && r.request ? (
-        <Pending key={r.request.filename} />
-      ) : !data ? (
+      ) : !data && r.request ? null : !data ? (
         <div className="blank">
           <MessageSquareText />
           <h2>{r.phase === '待回填' ? '把豆包的结果放到这里' : '先了解市场和竞品'}</h2>
@@ -1378,11 +1552,66 @@ function Overview({ s, switchTab }) {
 function bandLabel(b) {
   return b.max === Infinity ? f(b.min) + ' 以上' : f(b.min) + ' – ' + f(b.max)
 }
+function EvidenceCell({ d, asin }) {
+  const { r, goUrl } = useDesk()
+  const sourceData = r.observations?.filter((o) => o.asin === asin) || []
+  if (!d) return null
+  return (
+    <details className="sourceDetail">
+      <summary>
+        {d.sources.map(providerLabel).join(' + ')}
+        {d.notes.length ? ' · 需核对' : ''}
+      </summary>
+      <div>
+        {sourceData.map((o, i) => (
+          <small key={i}>
+            {providerLabel(o.source)} · {(o.observedDate || o.checkedAt || '日期未提供').slice(0, 10)}
+            {o.source === 'shelf' && (
+              <button className="link" onClick={() => goUrl(shelfURL(o.asin))}>
+                查看榜单
+              </button>
+            )}
+            {o.source === 'xydc' && o.tool === 'public' && (
+              <button
+                className="link"
+                onClick={() => goUrl(openDataPage({ site: r.site, query: o.asin, asin: o.asin }))}
+              >
+                查看西柚
+              </button>
+            )}
+          </small>
+        ))}
+        {Object.entries({
+          price: '价格',
+          rating: '星级',
+          ratingCount: '评分人数',
+          purchaseHint: '购买提示',
+        }).map(([k, n]) =>
+          d.fields[k] ? (
+            <small key={k}>
+              {n} · {providerLabel(d.fields[k])}
+            </small>
+          ) : null,
+        )}
+        {d.notes.map((v, i) => (
+          <small key={i} className="warn">
+            {v}
+          </small>
+        ))}
+      </div>
+    </details>
+  )
+}
 function Products({ s, band, clear, quickStart }) {
   const { r, goUrl, run, write, view, imp } = useDesk()
   const showRatings = !sellerData(r) && r.products.some((p) => p.ratingCount != null)
   const hasHints = r.products.some((p) => p.purchaseHint),
-    hintsOnly = hasHints && !s.salesCount
+    hintsOnly = (hasHints || !!r.evidence) && !s.salesCount
+  const dated = Object.fromEntries(
+    (r.observations || []).filter((o) => o.source === 'shelf').map((o) => [o.asin, o.observedDate]),
+  )
+  const withEstimates = r.evidence && Object.values(r.evidence).some((d) => d.estimates.length)
+  const modelUnits = (p) => r.evidence?.[p.asin]?.estimates.find((v) => v.scope === 'bsr')?.sales
   const seller = sellerData(r),
     salesLabel = seller ? '父体预估月销' : '月销量',
     reviewLabel = seller ? '评分人数' : '评论数'
@@ -1398,13 +1627,15 @@ function Products({ s, band, clear, quickStart }) {
         [p.asin, p.brand, p.title].join(' ').toLowerCase().includes(key.toLowerCase()),
     )
     .sort((a, b) =>
-      a[order] == null
-        ? b[order] == null
-          ? 0
-          : 1
-        : b[order] == null
-          ? -1
-          : (order === 'price' || order === 'reviews' ? 1 : -1) * (a[order] - b[order]),
+      order === 'model'
+        ? (modelUnits(b) ?? -1) - (modelUnits(a) ?? -1)
+        : a[order] == null
+          ? b[order] == null
+            ? 0
+            : 1
+          : b[order] == null
+            ? -1
+            : (order === 'price' || order === 'reviews' ? 1 : -1) * (a[order] - b[order]),
     )
   const exportRows = () =>
     write(
@@ -1426,6 +1657,7 @@ function Products({ s, band, clear, quickStart }) {
           '统计日',
           '查询时间',
           '销量周期',
+          ...(r.evidence ? ['预估与范围', '报价来源', '购买提示来源', '核对事项'] : []),
         ],
         ...rows.map((p) => [
           r.site,
@@ -1443,6 +1675,14 @@ function Products({ s, band, clear, quickStart }) {
           r.date,
           r.queriedAt,
           r.period,
+          ...(r.evidence
+            ? [
+                r.evidence[p.asin]?.estimates.map(estimateText).join(' / '),
+                providerLabel(r.evidence[p.asin]?.fields.price),
+                providerLabel(r.evidence[p.asin]?.fields.purchaseHint),
+                r.evidence[p.asin]?.notes.join(' / '),
+              ]
+            : []),
         ]),
       ]),
       'text/csv',
@@ -1463,6 +1703,7 @@ function Products({ s, band, clear, quickStart }) {
         <select aria-label="竞品排序" value={order} onChange={(e) => O(e.target.value)}>
           {Object.entries({
             ...(s.salesCount ? { sales: '月销从高到低' } : {}),
+            ...(r.products.some((p) => modelUnits(p) > 0) ? { model: '榜单月销估算从高到低' } : {}),
             price: '价格从低到高',
             ...(s.reviewCount ? { reviews: seller ? '评分人数从少到多' : '评论从少到多' } : {}),
             rating: '评分从高到低',
@@ -1495,6 +1736,21 @@ function Products({ s, band, clear, quickStart }) {
           <X />
         </button>
       )}
+      {r.evidence && (
+        <div className="evidenceNote">
+          <span>已按站点和 ASIN 合并 {s.count} 款 · 展开商品下方来源可核对各项数据</span>
+          {withEstimates && (
+            <span>
+              {Object.keys(dated).length
+                ? 'ParseShelf 根据畅销排名估算月销，不能当作店铺订单。'
+                : '代表款、父体与单款分开看，预估销量不可相加。'}
+            </span>
+          )}
+          {r.warnings.map((w, k) => (
+            <small key={k}>{w}</small>
+          ))}
+        </div>
+      )}
       {hasHints && <small>近 30 天购买提示按来源原样展示，属于区间或门槛，不参与销量合计。</small>}
       {quick && <small>评论数不足 100 条，且月销量大于零、不低于本组中位数 {f(s.medianSales)}。</small>}
       {rows.length ? (
@@ -1506,7 +1762,8 @@ function Products({ s, band, clear, quickStart }) {
                   {[
                     '商品 / ASIN',
                     '价格',
-                    hintsOnly ? '近30天购买提示' : salesLabel,
+                    ...(!hasHints && withEstimates ? [] : [hintsOnly ? '近30天购买提示' : salesLabel]),
+                    ...(withEstimates ? ['销量预估 · 单独看'] : []),
                     '评分',
                     ...(showRatings ? ['评分人数'] : []),
                     ...(s.reviewCount ? [reviewLabel] : []),
@@ -1529,12 +1786,44 @@ function Products({ s, band, clear, quickStart }) {
                       ) : (
                         <small>{p.variant}</small>
                       )}
+                      <EvidenceCell asin={p.asin} d={r.evidence?.[p.asin]} />
                     </td>
-                    <td>{money(p.price, r.site)}</td>
                     <td>
-                      {hintsOnly ? p.purchaseHint || '—' : f(p.sales)}
-                      {!hintsOnly && p.purchaseHint && <small> · 购买提示 {p.purchaseHint}</small>}
+                      {money(p.price, r.site)}
+                      {r.evidence?.[p.asin]?.fields.price && (
+                        <small className="priceOrigin">
+                          {providerLabel(r.evidence[p.asin].fields.price)}
+                          {r.evidence[p.asin].fields.price === 'shelf' && (
+                            <>
+                              <br />
+                              {dated[p.asin]}
+                            </>
+                          )}
+                        </small>
+                      )}
                     </td>
+                    {(hasHints || !withEstimates) && (
+                      <td>
+                        {hintsOnly ? p.purchaseHint || '—' : f(p.sales)}
+                        {!hintsOnly && p.purchaseHint && <small> · 购买提示 {p.purchaseHint}</small>}
+                      </td>
+                    )}
+                    {withEstimates && (
+                      <td className="estimates">
+                        {r.evidence[p.asin]?.estimates.length
+                          ? r.evidence[p.asin].estimates.map((v, j) =>
+                              v.scope === 'bsr' ? (
+                                <div key={j}>
+                                  <b>约 {f(v.sales)} 件/月</b>
+                                  <small>榜单估算 · {dated[p.asin]}</small>
+                                </div>
+                              ) : (
+                                <small key={j}>{estimateText(v)}</small>
+                              ),
+                            )
+                          : '—'}
+                      </td>
+                    )}
                     <td>{f(p.rating)}</td>
                     {showRatings && <td>{f(p.ratingCount)}</td>}
                     {!!s.reviewCount && <td>{f(p.reviews)}</td>}
@@ -1545,7 +1834,7 @@ function Products({ s, band, clear, quickStart }) {
                             按此价试算
                           </button>
                         )}
-                        {(p.asin || p.title) && (
+                        {!portable && (p.asin || p.title) && (
                           <button
                             onClick={() =>
                               run(
@@ -1811,21 +2100,76 @@ function Profit() {
               <small>贡献额未扣固定开支。降价情景假设每件固定费用与各费率不变。</small>
             </>
           )}
-          <button
-            className="outline"
-            onClick={() => {
-              if (!r.query.trim() || r.query === '我的产品') return tip('请先填写要找货源的商品名称')
-              run(r, 'sourcing', {
-                extraText:
-                  c.maxCost >= 0 ? '目标采购价不高于人民币 ' + c.maxCost.toFixed(2) + ' 元/件。' : '',
-              })
-            }}
-          >
-            找 1688 货源
-            <ArrowUpRight />
-          </button>
+          {!portable && (
+            <button
+              className="outline"
+              onClick={() => {
+                if (!r.query.trim() || r.query === '我的产品') return tip('请先填写要找货源的商品名称')
+                run(r, 'sourcing', {
+                  extraText:
+                    c.maxCost >= 0 ? '目标采购价不高于人民币 ' + c.maxCost.toFixed(2) + ' 元/件。' : '',
+                })
+              }}
+            >
+              找 1688 货源
+              <ArrowUpRight />
+            </button>
+          )}
         </section>
       </div>
+      {r.products.filter((v) => v.price > 0).length > 1 && (
+        <section className="paper stack">
+          <div className="heading">
+            <h3>同一套成本，跟哪款定价？</h3>
+          </div>
+          <small>用你的成本和费率，逐款试算跟价后的单件贡献。仅对比有售价的商品，不代表竞品实际利润。</small>
+          <div className="scroll">
+            <table aria-label="同成本跟价试算">
+              <thead>
+                <tr>
+                  {['参照商品', '售价', '单件贡献', '贡献率', '降价 10% 后', '达标采购上限'].map((n) => (
+                    <th key={n}>{n}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {r.products
+                  .filter((v) => v.price > 0)
+                  .sort((a, b) => a.price - b.price)
+                  .slice(0, 100)
+                  .map((v, i) => {
+                    const alt = calc({ ...p, price: String(v.price) })
+                    return (
+                      <tr key={v.asin || i}>
+                        <td>
+                          <b title={v.title}>{[v.brand, v.title].filter(Boolean).join(' · ') || v.asin}</b>
+                          <small>{v.asin}</small>
+                        </td>
+                        <td>
+                          <button
+                            className="link"
+                            onClick={() =>
+                              update({
+                                priced: [v.brand, v.title, v.asin].filter(Boolean).join(' · '),
+                                plan: { ...p, price: String(v.price) },
+                              })
+                            }
+                          >
+                            {money(v.price, m)}
+                          </button>
+                        </td>
+                        <td>{money(alt.contribution)}</td>
+                        <td>{pct(alt.rate)}</td>
+                        <td>{money(alt.stress)}</td>
+                        <td>{alt.maxCost < 0 ? '无法达标' : money(alt.maxCost)}</td>
+                      </tr>
+                    )
+                  })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <details>
         <summary>计算方式</summary>
         <p>
@@ -2321,11 +2665,13 @@ function AmazonCheck({ x }) {
   )
 }
 
-function Pending() {
-  const { r, view, nav, tip, L, imp } = useDesk()
+function Pending({ compact = false }) {
+  const { r, view, nav, tip, L, imp, tab } = useDesk()
   const input = useRef(),
     latest = useRef(r),
-    reading = useRef(false)
+    reading = useRef(false),
+    activeTab = useRef(tab)
+  activeTab.current = tab
   latest.current = r
   const { filename, submitted, conversationId } = r.request
   const [message, M] = state(''),
@@ -2340,7 +2686,7 @@ function Pending() {
       const next = ideas.map((d) => record({ ...d, site: current.site, pinned: true }))
       L((a) => [...next, ...a.filter((x) => x.id !== current.id)])
       nav('compare')
-    } else view(item, sellerData(item) ? 1 : 0)
+    } else view(item, activeTab.current === 3 ? 3 : item.evidence || sellerData(item) ? 1 : 0)
     tip(strict ? '已读入本次报告，请核对来源和时间' : '已导入报告')
   }
   useEffect(() => {
@@ -2357,7 +2703,7 @@ function Pending() {
         const text = await readReport(h, { conversationId, filename, signal })
         if (signal.aborted) return
         if (text) return complete(text, true)
-        if (++attempts < 36) timer = setTimeout(poll, 5000)
+        if (++attempts < 240) timer = setTimeout(poll, attempts < 12 ? 5000 : 10000)
         else {
           W(false)
           M('报告尚未生成。可稍后重新读取，不会发起新查询。')
@@ -2374,6 +2720,22 @@ function Pending() {
       clearTimeout(timer)
     }
   }, [filename, retry])
+  if (compact)
+    return message ? (
+      <small role="status">
+        {message}
+        <button className="link" onClick={() => R((n) => n + 1)}>
+          重新读取
+        </button>
+      </small>
+    ) : watching ? (
+      <small role="status">豆包正在核价，已取得的数据可先试算。</small>
+    ) : r.request.supplement ? (
+      <small role="status">
+        {r.request.note}原有明细和试算已保留。
+        {r.request.portable && '请在本次豆包会话中打开补查后的交互页。'}
+      </small>
+    ) : null
   async function load(file) {
     if (!file) return
     try {
@@ -2395,14 +2757,24 @@ function Pending() {
     >
       <MessageSquareText />
       <h2>
-        {watching ? '正在等豆包的调研报告' : r.request.quick ? '去豆包看竞品对比' : '先在豆包会话看结果'}
+        {watching
+          ? '正在核对竞品，完成后自动显示'
+          : r.request.portable
+            ? '在豆包会话打开「跨境电商选品」交互页'
+            : r.request.quick
+              ? '去豆包看竞品对比'
+              : '先在豆包会话看结果'}
       </h2>
       <p>{r.note}</p>
       {watching ? (
-        <p>保持页面打开，生成后自动载入。</p>
+        <p>保留此页面即可，查询时仍可填写成本。不会自动重复查询。</p>
       ) : (
         r.request.quick && (
-          <p>可以在原会话继续问「哪款适合小批量试卖？」也可以点上方「算利润」，用自己的报价试算。</p>
+          <p>
+            {r.request.portable
+              ? '当前豆包未开放完整的报告读取权限。若会话生成交互页，打开即可对比商品、试算利润。'
+              : '在原会话继续核对商品，或点「算利润」试算。'}
+          </p>
         )
       )}
       {r.request.provider === 'xydc' && <p>如果还没连接西柚洞察，回到首页点「豆包查竞品」即可查公开资料。</p>}
