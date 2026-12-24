@@ -1,10 +1,10 @@
 # 跨境电商选品
 
-**[下载豆包工作安装包](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection.zip)**　1.4.2 · 首次使用只需这一个 ZIP。在豆包工作点「工作台 → 创建 → 上传压缩包」，选文件后「保存并应用」。保留压缩格式。GitHub 的「Code → Download ZIP」下载的是开发源码。
+**[下载豆包工作安装包](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection.zip)**　1.4.3 · 首次使用只需这一个 ZIP。在豆包工作点「工作台 → 创建 → 上传压缩包」，选文件后「保存并应用」。保留压缩格式。GitHub 的「Code → Download ZIP」下载的是开发源码。
 
 ## 第一次使用
 
-1. 点 **试试旅行收纳袋 → 豆包查竞品**。也可以输入自己的商品名、ASIN 或 Amazon 商品链接。默认只查公开资料，无需填写密钥。
+1. 点 **试试旅行收纳袋 → 豆包查竞品**。也可以输入自己的商品名、ASIN 或 Amazon 商品链接。标准版不预装个人连接器，默认只查公开资料，无需填写密钥。
 2. 有匹配的美国站榜单记录时，直接进入 **竞品明细**。先核对套装数量、变体和统计日期，再展开商品下的来源，查看价格、评分和月销预估的出处。
 3. 点任一报价的 **按此价试算**。填一套采购、物流、佣金等成本与汇率，往下看各款售价的单件贡献、降价 10% 后的结果和达标采购上限。点击另一款售价切换，成本保持不变。
 
@@ -24,11 +24,11 @@
 | 核价一款 | 输入 ASIN 或商品链接，点「Amazon 原页」或「西柚公开页」。公开页可能无记录或要求登录。 |
 | 限定价格、尺寸或材质 | 点「更多选项」，补充要求，交给豆包逐款核对。 |
 | 已有商品图或竞品表 | 「看图找同款」可在豆包草稿附图。已有 Excel、CSV、TSV 或 JSON 时，也可以从首页直接打开。 |
-| 用已授权的西柚洞察补充 | 个人版可选「同时查西柚洞察」。默认关闭。连接方式见[官方说明](https://platform.xydc.com/docs/mcp-access/doubao-work)。需客户端支持服务调用及本人授权。 |
+| 用已授权的西柚洞察补充 | 已有西柚插件可在「更多选项」里选用。如需首页直查，可单独安装[西柚直查版](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection-xydc.zip)，按需勾选「同时查西柚洞察」。默认关闭。连接方式见[官方说明](https://platform.xydc.com/docs/mcp-access/doubao-work)。需客户端支持服务调用及本人授权。 |
 | 用卖家精灵或 Sorftime | 到「更多选项」选已授权的服务。按各自规则消耗额度。团队直查见下文。 |
 | 核对类目需求和退货趋势 | 有专业卖家账号时可用[亚马逊商机探测器](https://sell.amazon.com/tools/product-opportunity-explorer)。 |
 
-个人版使用选品工作台专属的连接器名称，避免与已有个人连接器同名。无需删除原有连接器。西柚直查先按[工具与计费规则](https://platform.xydc.com/docs/billing)核对赠送额度。程序将单次预算限制在 15 个赠送积分。无法确认套餐、周月余额不足或存在积分包时跳过，保留可用的公开结果，不自动切换到其他付费服务。连接是否可用以本人授权及实际返回为准。西柚的近月购买提示如 200+ 只代表门槛。代表款月销预估须有明确对应的 ASIN 和周期才单独列出。
+西柚直查版使用选品工作台专属的连接器名称，避免与已有个人连接器同名。无需删除原有连接器。西柚直查先按[工具与计费规则](https://platform.xydc.com/docs/billing)核对赠送额度。程序将单次预算限制在 15 个赠送积分。无法确认套餐、周月余额不足或存在积分包时跳过，保留可用的公开结果，不自动切换到其他付费服务。连接是否可用以本人授权及实际返回为准。西柚的近月购买提示如 200+ 只代表门槛。代表款月销预估须有明确对应的 ASIN 和周期才单独列出。
 
 ## 团队专用安装包
 
@@ -64,11 +64,12 @@ npx playwright install chromium
 npm run verify
 ```
 
-`npm run build` 同时生成三个安装包和单文件浏览器预览。预览支持查美国站公开榜单、品牌官网与汇率，豆包会话和企业直查需在豆包工作内使用。
+`npm run build` 同时生成四个安装包和单文件浏览器预览。预览支持查美国站公开榜单、品牌官网与汇率，豆包会话和企业直查需在豆包工作内使用。
 
 | 构建文件 | 对应下载文件 |
 | --- | --- |
 | `release/跨境电商选品.zip` | `downloads/doubao-amazon-selection.zip` |
+| `release/optional/跨境电商选品-西柚直查版.zip` | `downloads/doubao-amazon-selection-xydc.zip` |
 | `release/enterprise/跨境电商选品-卖家精灵企业版.zip` | `downloads/doubao-amazon-selection-sellersprite.zip` |
 | `release/enterprise/跨境电商选品-Sorftime企业版.zip` | `downloads/doubao-amazon-selection-enterprise.zip` |
 | `release/跨境电商选品预览.html` | 本地浏览器预览 |

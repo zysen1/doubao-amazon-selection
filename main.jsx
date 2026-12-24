@@ -89,6 +89,7 @@ import {
   copy,
   enterprise,
   sellerEdition,
+  xyEdition,
   openStudy,
 } from './host'
 import logo from './icon.svg'
@@ -587,7 +588,7 @@ function Home({ q, Q }) {
             {sending ? '查询中…' : '豆包查竞品'}
           </button>
         </form>
-        {embedded && !enterprise && (
+        {embedded && xyEdition && !enterprise && (
           <div className="sourceChoice">
             <label>
               <input
@@ -741,7 +742,10 @@ function Help() {
           ParseShelf，查询其收录的畅销品。榜单覆盖有限，月销来自其排名模型。只传商品词，不传你的成本、笔记或店铺凭据。
         </p>
         <p>
-          勾选「同时查西柚洞察」后，工作台先检查赠送额度。已授权的查询结果会直接进表。遇到访问受限时，豆包会按可用的公开资料继续核对。不同客户端可能会在会话中生成可直接试算的交互页。
+          {xyEdition
+            ? '勾选「同时查西柚洞察」后，工作台先检查赠送额度。已授权的查询结果会直接进表。'
+            : '输入 ASIN 或商品链接可查西柚公开页。在「更多选项」中可选择已授权的插件。'}
+          遇到访问受限时，豆包会按可用的公开资料继续核对。不同客户端可能会在会话中生成可直接试算的交互页。
         </p>
         <button
           className="resource"

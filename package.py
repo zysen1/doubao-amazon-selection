@@ -215,6 +215,9 @@ def common_files(resources=None):
     preview = (RELEASE / "跨境电商选品预览.html").read_bytes()
     marker = b'<script id="selection-data" type="application/octet-stream">__SCOUT_REPORT_B64__</script>'
     require(preview.count(b'<div id="root"></div>') == 1, "预览模板不完整")
+    # The results page never shows homepage photography. Avoid bundling a
+    # duplicate copy, keeping the HTML resource under 1 MB.
+    preview = re.sub(rb'data:image/webp;base64,[A-Za-z0-9+/=]+', b'data:,', preview)
     skills["pick-result/assets/workbench.html"] = preview.replace(b'<div id="root"></div>', marker + b'<div id="root"></div>')
     required = {f"{name}/SKILL.md" for name in (*CHOICES, "pick-result")}
     require({path for path in skills if path.endswith("/SKILL.md")} == required, "技能目录与推荐位不一致")
@@ -245,11 +248,13 @@ def common_files(resources=None):
     }
 
 
-def edition(base_files, provider="personal"):
+def edition(base_files, provider="personal", *, connectors=False):
     files = base_files.copy()
     service = PROVIDERS[provider] if provider != "personal" else None
     label = NAME + " · " + service["name"] + "企业版" if service else PERSONAL_TITLE
     intro = "输入品名或亚马逊链接，核对多来源竞品，点售价算利润。可先用公开资料。"
+    if not service and not connectors:
+        intro = "直接查美国站公开榜单，在竞品表选价格，按一套成本比较利润。无需绑定账号。"
     if service:
         intro += "企业自建版可在授权后直接查询 " + service["name"] + "。"
     display = {
@@ -286,7 +291,10 @@ def edition(base_files, provider="personal"):
             }],
             "injections": [{"target": "header", "name": service["header"], "value": service["template"]}],
         })
-    else:
+    elif connectors:
+        plugin["name"] += "-xy"
+        display["displayName"]["zh"] += " · 西柚直查版"
+        files[WEB + "index.html"] = page.replace(b'<html ', b'<html data-xy="yes" ',1)
         # Standard OAuth discovery only. No personal secret or static auth template.
         prefix = "scout" + VERSION.replace(".", "") + "-"
         personal_services = {
@@ -336,6 +344,7 @@ def main():
             parser.error("--provider 需要配合 --store-resources 使用")
         shared = common_files()
         outputs = {PERSONAL: archive(edition(shared))}
+        outputs[RELEASE / "optional" / (NAME + "-西柚直查版.zip")] = archive(edition(shared, connectors=True))
         for provider, service in PROVIDERS.items():
             path = RELEASE / "enterprise" / (NAME + "-" + service["name"] + "企业版.zip")
             outputs[path] = archive(edition(shared, provider))

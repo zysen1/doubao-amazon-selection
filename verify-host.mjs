@@ -215,9 +215,11 @@ await page.route('**/*', async (route) => {
   }
   const edition = u.search === '?seller' ? 'seller' : u.search === '?enterprise' ? 'yes' : ''
   const body =
-    u.pathname === '/index.html' && edition
-      ? entry.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-enterprise="' + edition + '">')
-      : readFileSync(path)
+    u.pathname === '/index.html' && u.search === '?personal'
+      ? entry.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-xy="yes">')
+      : u.pathname === '/index.html' && edition
+        ? entry.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-enterprise="' + edition + '">')
+        : readFileSync(path)
   return route.fulfill({ contentType: assets[extname(path)], body, headers })
 })
 
@@ -330,6 +332,7 @@ try {
     assert.ok(Math.max(...overflow) <= 1, 'Horizontal overflow at ' + width + ' px: ' + overflow)
   }
   assert.equal(await site.inputValue(), 'US')
+  assert.equal(await button(frame, '检查西柚连接').count(), 0)
   await site.selectOption('DE')
   assert.equal(await site.inputValue(), 'DE')
   await aboveInput(frame, button(frame, '豆包查竞品'))

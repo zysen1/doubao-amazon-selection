@@ -2,6 +2,7 @@ import { App } from '@modelcontextprotocol/ext-apps'
 import { CallToolResultSchema, ResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { name, version } from './package.json'
 export const portable = !!document.getElementById('selection-data')
+export const xyEdition = document.documentElement.dataset.xy === 'yes'
 export const embedded = !portable && window.parent !== window,
   sellerEdition = document.documentElement.dataset.enterprise === 'seller',
   enterprise = sellerEdition || document.documentElement.dataset.enterprise === 'yes'
@@ -9,7 +10,10 @@ let connection
 async function connect() {
   if (!embedded) return null
   const app = new App(
-    { name: sellerEdition ? name + '-seller' : enterprise ? name + '-pro' : name, version },
+    {
+      name: sellerEdition ? name + '-seller' : enterprise ? name + '-pro' : xyEdition ? name + '-xy' : name,
+      version,
+    },
     { availableDisplayModes: ['fullscreen'] },
     { autoResize: false },
   )
@@ -20,7 +24,7 @@ async function connect() {
   const caps = app.getHostCapabilities() || {}
   // Credentials stay in the host. Only route to providers declared by this ZIP.
   const sdk = {}
-  if (caps.experimental?.['doubao/workbench']?.serverRouting === true) {
+  if ((enterprise || xyEdition) && caps.experimental?.['doubao/workbench']?.serverRouting === true) {
     sdk.workbench = {
       callServerTool(params) {
         const provider = sellerEdition ? 'sellersprite' : enterprise ? 'sorftime' : 'xydc'

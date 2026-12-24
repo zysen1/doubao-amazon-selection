@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import { build } from 'vite'
 import { appendFile, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -35,7 +36,8 @@ for (const dir of [...dirs].sort()) {
   notices.push(name + '@' + version + '\n\n' + license)
 }
 await appendFile('dist/app.js', '\n/*!\n' + notices.join('\n---\n\n').replaceAll('*/', '* /') + '\n*/\n')
-const webp = await readFile('assets/products.webp')
+// Homepage tiles render at about 300 px. Ship a 2x asset for these cards.
+const webp = await sharp('assets/products.webp').resize(1800,600).webp({quality:78}).toBuffer()
 await writeFile('dist/cases.webp', webp)
 const head =
   '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>跨境电商选品</title><meta name="viewport" content="width=device-width,initial-scale=1">'
