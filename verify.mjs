@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-const preview = new URL('./release/跨境选品工作台预览.html', import.meta.url).href
+const preview = new URL('./release/跨境电商选品预览.html', import.meta.url).href
 const dir = fileURLToPath(new URL('./.scratch/selection/', import.meta.url))
 fs.mkdirSync(dir, { recursive: true })
 const now = new Date().toISOString()
@@ -178,7 +178,7 @@ try {
   for (const value of ['只保存在项目里的备注', 'variant=456', '测试白色款', '¥84.00', today])
     assert.ok(report.includes(value), value)
 
-  await click('跨境选品')
+  await click('跨境电商选品')
   await click('导入竞品表')
   await label('粘贴数据').fill(JSON.stringify(fixture))
   await txt('2 款竞品')
@@ -235,7 +235,7 @@ try {
   assert.equal(+(await label('汇率').inputValue()), 7)
   assert.equal(await label('选品笔记').inputValue(), '只保存在项目里的备注')
 
-  await click('跨境选品')
+  await click('跨境电商选品')
   await click('还没想好卖什么')
   await txt('首批预算')
   await shot('start')
@@ -247,7 +247,7 @@ try {
   await label('粘贴数据').fill('{"ideas":[{"query":"测试收纳袋","note":"先核对尺寸"}]}')
   await click('加入候选对比')
   await txt('测试收纳袋')
-  await click('跨境选品')
+  await click('跨境电商选品')
   await label('选品搜索').fill('https://www.amazon.de/dp/B000000011?tag=test')
   await click('开始调研')
   await txt('德国站 · Amazon')

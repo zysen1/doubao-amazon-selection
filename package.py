@@ -19,8 +19,8 @@ RELEASE = BASE / "release"
 BENCH = "com.doubao/workbench/"
 WEB = BENCH + "web/"
 ICON = "com.doubao/assets/icon.png"
-NAME = "跨境选品工作台"
-PERSONAL_TITLE = "亚马逊选品 · 销量与竞品"
+NAME = "跨境电商选品"
+PERSONAL_TITLE = "跨境电商选品"
 VERSION = PACKAGE["version"]
 PERSONAL = RELEASE / (NAME + ".zip")
 CUSTOM = RELEASE / "custom" / (NAME + "-企业预装版.zip")
@@ -246,7 +246,7 @@ def edition(base_files, provider="personal"):
     if service:
         intro += "企业自建版可在授权后直接查询 " + service["name"] + "。"
     display = {
-        "displayName": {"zh": label, "en": "Amazon Rivals 1.2" + (" · " + service["en"] if service else "")},
+        "displayName": {"zh": label, "en": "Cross-border Product Research" + (" · " + service["en"] if service else "")},
         "displayDescription": {"zh": intro},
         "icon": "./" + ICON,
     }

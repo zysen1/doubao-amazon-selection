@@ -1,6 +1,6 @@
 # 团队如何预装豆包商店的插件和技能
 
-**商家直接使用 [1.2.2 安装包](./README.md) 即可。** 下面的命令供团队管理员定制安装包。个人版、卖家精灵企业版、Sorftime 企业版默认都不预装外部商店资源。
+**商家直接使用 [1.2.3 安装包](./README.md) 即可。** 下面的命令供团队管理员定制安装包。个人版、卖家精灵企业版、Sorftime 企业版默认都不预装外部商店资源。
 
 预装只让豆包在导入工作台时一并发起资源安装。每位成员仍需按账号权限启用并授权，相关费用和额度由服务商管理。个人版预装卖家精灵后仍通过会话调研。企业直查另需豆包环境支持服务调用，并在授权页连接对应的 MCP 服务。报告能否自动读取取决于豆包对本次会话开放的文件权限，详见[报告读取条件](./README.md#会话里有结果工作台没显示怎么办)。
 
@@ -64,9 +64,9 @@ python3 package.py --store-resources release/team-resources.json --provider sorf
 
 | 版本参数 | 输出文件名 | 直查服务 |
 | --- | --- | --- |
-| `personal` | `跨境选品工作台-个人预装版.zip` | 无 |
-| `sellersprite` | `跨境选品工作台-卖家精灵企业预装版.zip` | 卖家精灵 MCP |
-| `sorftime` | `跨境选品工作台-企业预装版.zip` | Sorftime MCP |
+| `personal` | `跨境电商选品-个人预装版.zip` | 无 |
+| `sellersprite` | `跨境电商选品-卖家精灵企业预装版.zip` | 卖家精灵 MCP |
+| `sorftime` | `跨境电商选品-企业预装版.zip` | Sorftime MCP |
 
 `--provider` 只能与 `--store-resources` 一起使用。为兼容旧命令，只提供清单时默认生成 Sorftime 企业预装版。无需预装时运行 `npm run build`，一次生成三个标准包。
 
@@ -77,7 +77,7 @@ python3 package.py --store-resources release/team-resources.json --provider sorf
 在仓库根目录运行以下检查，将首行的 ZIP 路径换成上一步生成的文件。
 
 ```sh
-python3 - "release/custom/跨境选品工作台-卖家精灵企业预装版.zip" <<'PYTHON'
+python3 - "release/custom/跨境电商选品-卖家精灵企业预装版.zip" <<'PYTHON'
 import json
 import sys
 from pathlib import Path

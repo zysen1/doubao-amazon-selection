@@ -1,7 +1,7 @@
 {
-  "name": "amazon-rivals-122",
-  "version": "1.2.2",
-  "description": "豆包工作跨境选品工作台",
+  "name": "crossborder-scout-123",
+  "version": "1.2.3",
+  "description": "豆包工作跨境电商选品",
   "private": true,
   "license": "MIT",
   "type": "module",

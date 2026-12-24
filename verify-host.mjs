@@ -284,7 +284,7 @@ try {
   assert.equal(r.pinned, true)
   assert.deepEqual(r.products, [])
 
-  await button(frame, '跨境选品').click()
+  await button(frame, '跨境电商选品').click()
   await button(frame, '还没想好卖什么').click()
   assert.equal(await task.getByRole('combobox').inputValue(), 'skill')
   await button(task, '关闭').click()

@@ -1,8 +1,8 @@
-# 亚马逊选品 · 销量与竞品
+# 跨境电商选品
 
 在豆包工作里输入商品词、ASIN 或 Amazon 链接，比较同款售价和预估月销，再按自己的成本算每单能留下多少钱。
 
-| 我想怎么用 | 下载 1.2.2 安装包 | 结果在哪里 |
+| 我想怎么用 | 下载 1.2.3 安装包 | 结果在哪里 |
 | --- | --- | --- |
 | 第一次用，或已在豆包连接卖家精灵 | **[个人版](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection.zip)** | 在豆包会话看结论。能否自动带回报告取决于豆包权限 |
 | 团队已开通卖家精灵 MCP | [卖家精灵企业版](https://github.com/zysen1/doubao-amazon-selection/raw/refs/heads/main/downloads/doubao-amazon-selection-sellersprite.zip) | 企业环境支持直查且完成授权后，在工作台看竞品和预估月销 |
@@ -64,10 +64,10 @@ npm run verify
 
 | 构建文件 | 对应下载文件 |
 | --- | --- |
-| `release/跨境选品工作台.zip` | `downloads/doubao-amazon-selection.zip` |
-| `release/enterprise/跨境选品工作台-卖家精灵企业版.zip` | `downloads/doubao-amazon-selection-sellersprite.zip` |
-| `release/enterprise/跨境选品工作台-Sorftime企业版.zip` | `downloads/doubao-amazon-selection-enterprise.zip` |
-| `release/跨境选品工作台预览.html` | 本地浏览器预览 |
+| `release/跨境电商选品.zip` | `downloads/doubao-amazon-selection.zip` |
+| `release/enterprise/跨境电商选品-卖家精灵企业版.zip` | `downloads/doubao-amazon-selection-sellersprite.zip` |
+| `release/enterprise/跨境电商选品-Sorftime企业版.zip` | `downloads/doubao-amazon-selection-enterprise.zip` |
+| `release/跨境电商选品预览.html` | 本地浏览器预览 |
 
 `npm run verify` 使用测试数据和模拟的豆包环境验证界面。已安装 Chrome 时可用 `CHROME_PATH` 指定可执行文件。需要联网检查官网报价时运行 `node test-live.mjs`，或用 `node verify-host.mjs --live` 在模拟环境检查官网报价和汇率。这些命令均不验证付费数据权限。
 

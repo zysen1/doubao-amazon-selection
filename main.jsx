@@ -276,7 +276,7 @@ function App() {
         <div className="topbar">
           <button className="brand" onClick={() => nav('home')}>
             <img src={logo} width="32" height="32" alt="" />
-            <b>跨境选品</b>
+            <b>跨境电商选品</b>
           </button>
           <nav>
             {[
