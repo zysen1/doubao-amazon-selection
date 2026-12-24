@@ -232,6 +232,7 @@ async function assertPublicRequest(label) {
     assert.match(text, /不调用计费/)
     assert.match(text, /ASIN/)
     assert.match(text, /购买提示/)
+    assert.match(text, /先给初筛，只搜一轮/)
     assert.doesNotMatch(text, /selection-|painPoints|JSON/)
     const sent = await page.evaluate(() => window.uiRequests)
     assert.equal(sent.length, 1)
@@ -412,6 +413,7 @@ try {
   const prompt = (await log()).messages[0].content[0].text
   const name = prompt.match(/selection-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json/)?.[0]
   assert.ok(name, 'Report request must contain a unique JSON filename')
+  assert.match(prompt, /先给初筛，只搜一轮/)
   await auto.frame.getByText('$28.75', { exact: true }).first().waitFor()
   const sync = await page.evaluate(() => window.syncLog)
   assert.ok(sync.lists.length >= 1 && sync.lists.every((p) => p.session_id === 'attached-study-19'))
